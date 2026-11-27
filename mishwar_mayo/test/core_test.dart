@@ -8,11 +8,11 @@ void main() {
   group('الأسعار', () {
     const t = PriceTable();
     test('نفس الحي / حي جنبه / حي بعيد', () {
-      expect(t.price(Vehicle.car, zoneById('A'), zoneById('A')), 20);
-      expect(t.price(Vehicle.car, zoneById('A'), zoneById('B')), 30);
-      expect(t.price(Vehicle.car, zoneById('A'), zoneById('E')), 30); // قطري = جنبه
-      expect(t.price(Vehicle.car, zoneById('A'), zoneById('C')), 45);
-      expect(t.price(Vehicle.moto, zoneById('D'), zoneById('C')), 25);
+      expect(t.price(Vehicle.car, zoneById('P1'), zoneById('P1')), 20);
+      expect(t.price(Vehicle.car, zoneById('P1'), zoneById('P2')), 30);
+      expect(t.price(Vehicle.car, zoneById('P1'), zoneById('P3')), 30); // قطري = جنبه
+      expect(t.price(Vehicle.car, zoneById('P1'), zoneById('YAS')), 45);
+      expect(t.price(Vehicle.moto, zoneById('P1'), zoneById('NAR')), 25);
     });
     test('السعر نفسه في الاتجاهين', () {
       for (final a in zones) {
@@ -33,6 +33,13 @@ void main() {
   });
 
   group('المناطق', () {
+    test('كل مجاورة تبع مرحلتها', () {
+      expect(zoneForMugawra(1), 'P1');
+      expect(zoneForMugawra(12), 'P1');
+      expect(zoneForMugawra(13), 'P2');
+      expect(zoneForMugawra(36), 'P3');
+      expect(places.where((p) => p.id.startsWith('mug')).length, 36);
+    });
     test('أقرب منطقة لمركز كل منطقة هي نفسها', () {
       for (final z in zones) {
         expect(nearestZone(z.lat, z.lng).id, z.id);

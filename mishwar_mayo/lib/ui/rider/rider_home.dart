@@ -168,47 +168,30 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(children: [
-                          const Icon(Icons.my_location, size: 20),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: DropdownButton<String>(
-                              isExpanded: true,
-                              value: _pickup.name,
-                              items: {
-                                _pickup.name,
-                                ..._choices.map((s) => s.name),
-                              }.map((n) => DropdownMenuItem(value: n, child: Text(n))).toList(),
-                              onChanged: (n) {
-                                final s = _choices.where((c) => c.name == n);
-                                if (s.isNotEmpty) setState(() => _pickup = s.first);
-                              },
-                            ),
-                          ),
-                          IconButton(
+                        _SpotButton(
+                          icon: Icons.my_location,
+                          label: 'هتركب منين',
+                          value: _pickup.name,
+                          onTap: () async {
+                            final s = await pickSpot(context, 'هتركب منين؟', _choices);
+                            if (s != null) setState(() => _pickup = s);
+                          },
+                          trailing: IconButton(
                             tooltip: 'استخدم مكاني',
                             icon: const Icon(Icons.gps_fixed),
                             onPressed: _useMyLocation,
                           ),
-                        ]),
-                        Text('رايح فين؟ اختار، أو دوس على الخريطة', style: t.labelLarge),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 40,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            children: _choices
-                                .where((s) => s.name != _pickup.name)
-                                .map((s) => Padding(
-                                      padding: const EdgeInsetsDirectional.only(end: 6),
-                                      child: ChoiceChip(
-                                        label: Text(s.name),
-                                        selected: drop?.name == s.name,
-                                        onSelected: (_) => setState(() => _dropoff = s),
-                                      ),
-                                    ))
-                                .toList(),
-                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _SpotButton(
+                          icon: Icons.location_on,
+                          label: 'رايح فين (أو دوس على الخريطة)',
+                          value: drop?.name ?? 'اختار وجهتك',
+                          onTap: () async {
+                            final s = await pickSpot(context, 'رايح فين؟',
+                                _choices.where((c) => c.name != _pickup.name).toList());
+                            if (s != null) setState(() => _dropoff = s);
+                          },
                         ),
                         const SizedBox(height: 12),
                         Row(
@@ -283,6 +266,114 @@ class _VehicleCard extends StatelessWidget {
           ),
         ]),
       ),
+    );
+  }
+}
+
+class _SpotButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+  final Widget? trailing;
+  const _SpotButton(
+      {required this.icon,
+      required this.label,
+      required this.value,
+      required this.onTap,
+      this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Material(
+      color: s.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(children: [
+            Icon(icon, color: s.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: Theme.of(context).textTheme.labelSmall),
+                Text(value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ]),
+            ),
+            trailing ?? const Icon(Icons.expand_more),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// قايمة بحث للأماكن: يكتب "مجاورة 7" أو "مستشفى" ويختار.
+Future<Spot?> pickSpot(BuildContext context, String title, List<Spot> choices) {
+  return showModalBottomSheet<Spot>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => _SpotPicker(title: title, choices: choices),
+  );
+}
+
+class _SpotPicker extends StatefulWidget {
+  final String title;
+  final List<Spot> choices;
+  const _SpotPicker({required this.title, required this.choices});
+  @override
+  State<_SpotPicker> createState() => _SpotPickerState();
+}
+
+class _SpotPickerState extends State<_SpotPicker> {
+  String _q = '';
+
+  String _norm(String s) {
+    const ar = '٠١٢٣٤٥٦٧٨٩';
+    for (var i = 0; i < 10; i++) {
+      s = s.replaceAll(ar[i], '$i');
+    }
+    return s.replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('ة', 'ه').trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _norm(_q);
+    final list = widget.choices.where((c) => _norm(c.name).contains(q)).toList();
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            autofocus: true,
+            decoration: InputDecoration(
+                hintText: '${widget.title} اكتب مثلاً: مجاورة 7',
+                prefixIcon: const Icon(Icons.search)),
+            onChanged: (v) => setState(() => _q = v),
+          ),
+        ),
+        Expanded(
+          child: list.isEmpty
+              ? const Center(child: Text('مفيش مكان بالاسم ده'))
+              : ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (c, i) => ListTile(
+                    leading: const Icon(Icons.place_outlined),
+                    title: Text(list[i].name),
+                    subtitle: Text(list[i].zone.name),
+                    onTap: () => Navigator.pop(context, list[i]),
+                  ),
+                ),
+        ),
+      ]),
     );
   }
 }
