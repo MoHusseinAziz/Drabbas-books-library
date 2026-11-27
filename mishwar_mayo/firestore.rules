@@ -1,0 +1,107 @@
+rules_version = '2';
+
+// قواعد الحماية: بتمنع أي حد يقرا أو يغيّر حاجة مش من حقه، حتى لو حاول
+// من بره التطبيق.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && me().role == 'admin'; }
+    function isApprovedDriver() {
+      return signedIn() && me().role == 'driver' && me().driver.status == 'approved';
+    }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // ---------- الأسعار ----------
+    match /settings/pricing {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // ---------- المستخدمين ----------
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      // أول تسجيل: راكب، أو سواق حالته "مستني الموافقة"
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.phone == request.auth.token.phone_number
+        && (
+          (request.resource.data.role == 'rider' && !('driver' in request.resource.data))
+          || (request.resource.data.role == 'driver'
+              && request.resource.data.driver.status == 'pending'
+              && request.resource.data.driver.online == false
+              && request.resource.data.driver.ratingSum == 0
+              && request.resource.data.driver.ratingCount == 0)
+        );
+
+      allow update: if isAdmin()
+        // السواق يغيّر "متاح / مش متاح" بس
+        || (signedIn() && request.auth.uid == uid && changedOnly(['driver'])
+            && request.resource.data.driver.diff(resource.data.driver).affectedKeys().hasOnly(['online'])
+            && (request.resource.data.driver.online == false || resource.data.driver.status == 'approved'))
+        // الراكب يضيف تقييم للسواق بعد رحلة خلصت معاه (نجمة من 1 لـ 5)
+        || (signedIn() && resource.data.role == 'driver' && changedOnly(['driver'])
+            && request.resource.data.driver.diff(resource.data.driver).affectedKeys().hasOnly(['ratingSum', 'ratingCount'])
+            && request.resource.data.driver.ratingCount == resource.data.driver.ratingCount + 1
+            && request.resource.data.driver.ratingSum - resource.data.driver.ratingSum >= 1
+            && request.resource.data.driver.ratingSum - resource.data.driver.ratingSum <= 5);
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------- الرحلات ----------
+    match /rides/{rideId} {
+      function ride() { return resource.data; }
+      function next() { return request.resource.data; }
+      function isRider() { return signedIn() && ride().riderId == request.auth.uid; }
+      function isDriver() { return signedIn() && ride().get('driverId', '') == request.auth.uid; }
+
+      // السعر لازم يطابق جدول الأسعار، علشان محدش يطلب رحلة بسعر من عنده
+      function priceOk(r) {
+        let t = get(/databases/$(db)/documents/settings/pricing).data;
+        let dx = math.abs(r.pickup.gx - r.dropoff.gx);
+        let dy = math.abs(r.pickup.gy - r.dropoff.gy);
+        let m = dx > dy ? dx : dy;
+        let d = m > 2 ? 2 : m;
+        return r.price == t[r.vehicle][d];
+      }
+
+      allow read: if isAdmin() || isRider() || isDriver()
+        || (isApprovedDriver() && ride().status == 'searching');
+
+      allow create: if signedIn()
+        && next().riderId == request.auth.uid
+        && next().status == 'searching'
+        && next().vehicle in ['car', 'moto']
+        && !('driverId' in next())
+        && !('riderRating' in next())
+        && priceOk(next());
+
+      allow update: if isAdmin()
+        // الراكب يلغي قبل ما يركب
+        || (isRider() && ride().status in ['searching', 'accepted']
+            && next().status == 'cancelled' && changedOnly(['status', 'cancelledAt']))
+        // الراكب يقيّم مرة واحدة بعد ما الرحلة تخلص
+        || (isRider() && ride().status == 'completed' && !('riderRating' in ride())
+            && changedOnly(['riderRating']) && next().riderRating >= 1 && next().riderRating <= 5)
+        // سواق مقبول ياخد طلب لسه مفتوح
+        || (isApprovedDriver() && ride().status == 'searching'
+            && next().status == 'accepted' && next().driverId == request.auth.uid
+            && changedOnly(['status', 'driverId', 'driverName', 'driverPhone',
+                            'driverCar', 'driverPlate', 'acceptedAt']))
+        // السواق يمشّي الرحلة خطوة خطوة
+        || (isDriver() && changedOnly(['status', 'arrivedAt', 'ongoingAt', 'completedAt', 'cancelledAt'])
+            && ((ride().status == 'accepted' && next().status in ['arrived', 'cancelled'])
+             || (ride().status == 'arrived' && next().status == 'ongoing')
+             || (ride().status == 'ongoing' && next().status == 'completed')))
+        // السواق يبعت مكانه أثناء الرحلة
+        || (isDriver() && ride().status in ['accepted', 'arrived', 'ongoing']
+            && changedOnly(['driverLat', 'driverLng']));
+
+      allow delete: if isAdmin();
+    }
+  }
+}
