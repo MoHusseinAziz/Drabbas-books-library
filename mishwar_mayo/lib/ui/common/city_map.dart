@@ -4,87 +4,156 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
 import '../../core/zones.dart';
+import 'theme.dart';
 
-/// خريطة المدينة (OpenStreetMap - مجانية).
-class CityMap extends StatelessWidget {
+/// مزوّد الخرايط: CARTO (مجاني، مبني على OpenStreetMap).
+/// الحد المجاني حوالي 75 ألف مشاهدة في الشهر. لو زاد الاستخدام، ممكن
+/// تتبدل بـ OpenFreeMap أو سيرفر خرايط خاص من غير ما يتغير باقي الكود.
+class MapTiles {
+  static const light =
+      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+  static const dark =
+      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  static const subdomains = ['a', 'b', 'c', 'd'];
+}
+
+/// خريطة المدينة: نقطة الركوب، الوجهة، الطريق الحقيقي، والعربية.
+class CityMap extends StatefulWidget {
   final Spot? pickup;
   final Spot? dropoff;
+  final List<LatLng>? route;
   final LatLng? car;
   final void Function(LatLng point)? onTap;
-  final MapController? controller;
+  final EdgeInsets padding;
 
-  const CityMap(
-      {super.key,
-      this.pickup,
-      this.dropoff,
-      this.car,
-      this.onTap,
-      this.controller});
+  const CityMap({
+    super.key,
+    this.pickup,
+    this.dropoff,
+    this.route,
+    this.car,
+    this.onTap,
+    this.padding = const EdgeInsets.fromLTRB(40, 90, 40, 360),
+  });
+
+  @override
+  State<CityMap> createState() => _CityMapState();
+}
+
+class _CityMapState extends State<CityMap> {
+  final _controller = MapController();
+  bool _ready = false;
+
+  List<LatLng> get _focus => [
+        ...?widget.route,
+        if (widget.pickup != null) LatLng(widget.pickup!.lat, widget.pickup!.lng),
+        if (widget.dropoff != null) LatLng(widget.dropoff!.lat, widget.dropoff!.lng),
+        if (widget.car != null && widget.route == null) widget.car!,
+      ];
+
+  void _fit() {
+    if (!_ready) return;
+    final pts = _focus;
+    if (pts.length >= 2) {
+      _controller.fitCamera(CameraFit.coordinates(
+          coordinates: pts, padding: widget.padding, maxZoom: 17));
+    } else if (pts.length == 1) {
+      _controller.move(pts.first, 15.5);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant CityMap old) {
+    super.didUpdateWidget(old);
+    final changed = old.route != widget.route ||
+        old.pickup?.name != widget.pickup?.name ||
+        old.dropoff?.name != widget.dropoff?.name;
+    if (changed) WidgetsBinding.instance.addPostFrameCallback((_) => _fit());
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final routeColor = dark ? qafLime : qafMidnight;
     return FlutterMap(
-      mapController: controller,
+      mapController: _controller,
       options: MapOptions(
         initialCenter: const LatLng(cityLat, cityLng),
-        initialZoom: 14,
+        initialZoom: 14.5,
         minZoom: 12,
         maxZoom: 18,
-        onTap: onTap == null ? null : (_, p) => onTap!(p),
+        onMapReady: () {
+          _ready = true;
+          _fit();
+        },
+        onTap: widget.onTap == null ? null : (_, p) => widget.onTap!(p),
       ),
       children: [
         TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          urlTemplate: dark ? MapTiles.dark : MapTiles.light,
+          subdomains: MapTiles.subdomains,
+          retinaMode: RetinaMode.isHighDensity(context),
           userAgentPackageName: 'com.mishwarmayo.mishwar_mayo',
         ),
-        if (pickup != null && dropoff != null)
+        if (widget.route != null && widget.route!.length > 1)
           PolylineLayer(polylines: [
-            Polyline(
-              points: [
-                LatLng(pickup!.lat, pickup!.lng),
-                LatLng(dropoff!.lat, dropoff!.lng)
-              ],
-              color: scheme.primary,
-              strokeWidth: 4,
-              pattern: StrokePattern.dashed(segments: const [8, 8]),
-            ),
+            Polyline(points: widget.route!, color: Colors.white, strokeWidth: 9),
+            Polyline(points: widget.route!, color: routeColor, strokeWidth: 5.5),
           ]),
         MarkerLayer(markers: [
-          if (pickup != null)
+          if (widget.pickup != null)
             Marker(
-              point: LatLng(pickup!.lat, pickup!.lng),
-              width: 36,
-              height: 36,
-              child: Icon(Icons.my_location, color: scheme.primary, size: 32),
+              point: LatLng(widget.pickup!.lat, widget.pickup!.lng),
+              width: 26,
+              height: 26,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: qafMidnight,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2.5),
+                ),
+                child: const Center(
+                  child: CircleAvatar(radius: 4, backgroundColor: qafLime),
+                ),
+              ),
             ),
-          if (dropoff != null)
+          if (widget.dropoff != null)
             Marker(
-              point: LatLng(dropoff!.lat, dropoff!.lng),
-              width: 40,
-              height: 40,
-              alignment: Alignment.topCenter,
-              child: Icon(Icons.location_on, color: scheme.error, size: 40),
+              point: LatLng(widget.dropoff!.lat, widget.dropoff!.lng),
+              width: 24,
+              height: 24,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: qafMidnight,
+                  border: Border.all(color: Colors.white, width: 2.5),
+                ),
+                child: Center(child: Container(width: 7, height: 7, color: qafLime)),
+              ),
             ),
-          if (car != null)
+          if (widget.car != null)
             Marker(
-              point: car!,
+              point: widget.car!,
               width: 40,
               height: 40,
               child: Container(
                 decoration: BoxDecoration(
-                  color: scheme.secondary,
+                  color: qafMidnight,
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
+                  border: Border.all(color: qafLime, width: 2.5),
+                  boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)],
                 ),
-                child: const Icon(Icons.directions_car,
-                    color: Colors.black87, size: 22),
+                child: const Icon(Icons.local_taxi, color: qafLime, size: 22),
               ),
             ),
         ]),
-        const RichAttributionWidget(attributions: [
-          TextSourceAttribution('© OpenStreetMap'),
-        ]),
+        const RichAttributionWidget(
+          alignment: AttributionAlignment.bottomLeft,
+          attributions: [
+            TextSourceAttribution('© OpenStreetMap'),
+            TextSourceAttribution('© CARTO'),
+            TextSourceAttribution('OSRM'),
+          ],
+        ),
       ],
     );
   }

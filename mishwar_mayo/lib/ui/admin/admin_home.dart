@@ -131,31 +131,45 @@ class _Prices extends StatefulWidget {
 }
 
 class _PricesState extends State<_Prices> {
+  // [فتح العداد، الكيلو، أقل سعر] لكل نوع
   final _car = List.generate(3, (_) => TextEditingController());
   final _moto = List.generate(3, (_) => TextEditingController());
   final _commission = TextEditingController();
   bool _loaded = false;
 
   void _fill(PriceTable p) {
-    for (var i = 0; i < 3; i++) {
-      _car[i].text = '${p.car[i]}';
-      _moto[i].text = '${p.moto[i]}';
+    void set(List<TextEditingController> c, Fare f) {
+      c[0].text = _fmt(f.base);
+      c[1].text = _fmt(f.perKm);
+      c[2].text = '${f.minimum}';
     }
+
+    set(_car, p.car);
+    set(_moto, p.moto);
     _commission.text = '${p.commissionPercent}';
     _loaded = true;
   }
 
+  String _fmt(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
+
+  Fare? _read(List<TextEditingController> c) {
+    final b = double.tryParse(c[0].text.trim());
+    final k = double.tryParse(c[1].text.trim());
+    final m = int.tryParse(c[2].text.trim());
+    if (b == null || k == null || m == null || b < 0 || k <= 0 || k > 100 || m < 5 || m > PriceTable.maxFare) {
+      return null;
+    }
+    return Fare(b, k, m);
+  }
+
   Future<void> _save() async {
-    int? n(TextEditingController c) => int.tryParse(c.text.trim());
-    final car = _car.map(n).toList();
-    final moto = _moto.map(n).toList();
-    final com = n(_commission);
-    if ([...car, ...moto].any((v) => v == null || v < 5) || com == null || com < 0 || com > 50) {
-      showMsg(context, 'راجع الأرقام: السعر 5 جنيه على الأقل، والعمولة من 0 لـ 50%');
+    final car = _read(_car), moto = _read(_moto);
+    final com = int.tryParse(_commission.text.trim());
+    if (car == null || moto == null || com == null || com < 0 || com > 50) {
+      showMsg(context, 'راجع الأرقام: الكيلو أكبر من صفر، وأقل سعر 5 جنيه على الأقل، والعمولة من 0 لـ 50%');
       return;
     }
-    await Repo.instance.savePrices(PriceTable(
-        car: car.cast<int>(), moto: moto.cast<int>(), commissionPercent: com));
+    await Repo.instance.savePrices(PriceTable(car: car, moto: moto, commissionPercent: com));
     if (mounted) showMsg(context, 'الأسعار اتحفظت، وهتظهر للركاب على طول');
   }
 
@@ -169,11 +183,11 @@ class _PricesState extends State<_Prices> {
               padding: const EdgeInsets.all(4),
               child: TextField(
                   controller: c,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   textAlign: TextAlign.center,
                   decoration: const InputDecoration(isDense: true, suffixText: 'ج')),
             );
-        const labels = ['جوه نفس الحي', 'حي جنبه', 'حي بعيد'];
+        const labels = ['فتح العداد', 'لكل كيلو', 'أقل سعر'];
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -181,17 +195,19 @@ class _PricesState extends State<_Prices> {
               columnWidths: const {0: FlexColumnWidth(1.4)},
               defaultVerticalAlignment: TableCellVerticalAlignment.middle,
               children: [
-                const TableRow(children: [Text('المسافة'), Text('عربية'), Text('موتوسيكل')]),
+                const TableRow(children: [Text(''), Text('عربية'), Text('موتو')]),
                 for (var i = 0; i < 3; i++)
                   TableRow(children: [Text(labels[i]), field(_car[i]), field(_moto[i])]),
               ],
             ),
+            const SizedBox(height: 8),
+            const Text('السعر = فتح العداد + (الكيلو × المسافة الحقيقية على الطريق)، '
+                'وما يقلش عن أقل سعر. أقصى سعر للرحلة ${PriceTable.maxFare} جنيه.'),
             const SizedBox(height: 16),
             TextField(
               controller: _commission,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                  labelText: 'عمولة التطبيق من كل رحلة', suffixText: '%'),
+              decoration: const InputDecoration(labelText: 'عمولة التطبيق من كل رحلة', suffixText: '%'),
             ),
             const SizedBox(height: 16),
             FilledButton(onPressed: _save, child: const Text('حفظ الأسعار')),

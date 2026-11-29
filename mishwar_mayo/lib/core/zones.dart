@@ -1,74 +1,51 @@
 import 'dart:math' as math;
 
-/// منطقة في المدينة. gx/gy موقعها في شبكة المناطق، وبيتحسب منها بعد المشوار
-/// (نفس المنطقة / منطقة جنبها / منطقة بعيدة).
-class Zone {
-  final String id;
-  final String name;
-  final int gx;
-  final int gy;
-  final double lat;
-  final double lng;
-  const Zone(this.id, this.name, this.gx, this.gy, this.lat, this.lng);
-}
-
-/// مكان معروف يقدر الراكب يختاره بسرعة.
+/// مكان معروف في المدينة يقدر الراكب يختاره بسرعة.
 class Place {
   final String id;
   final String name;
-  final String zoneId;
+  final String kind;
   final double lat;
   final double lng;
-  const Place(this.id, this.name, this.zoneId, this.lat, this.lng);
+  const Place(this.id, this.name, this.kind, this.lat, this.lng);
 }
 
 /// مركز مدينة 15 مايو (حسب ويكيبيديا: 29.831871 شمال، 31.360050 شرق).
 const double cityLat = 29.8319;
 const double cityLng = 31.3600;
 
-// تقسيم المدينة حسب المصادر المنشورة (عقار مصر، عقار فيد، بروبرتي فايندر):
-// المرحلة الأولى = مجاورات 1-12، الثانية = 13-24، الثالثة = 25-36،
-// والامتداد = حي الياسمين وحي النرجس.
-//
-// TODO(أصحاب المشروع): الإحداثيات وترتيب المراحل جنب بعض (gx/gy) تقريبية،
-// لأن المصادر مش بتقول كل مرحلة فين بالظبط. راجعوها على الطبيعة.
-// الترتيب ده بيأثر على السعر (منطقة جنبها ولا بعيدة).
-const List<Zone> zones = [
-  Zone('P1', 'المرحلة الأولى (مجاورات 1-12)', 0, 0, 29.8420, 31.3500),
-  Zone('P2', 'المرحلة الثانية (مجاورات 13-24)', 1, 0, 29.8380, 31.3630),
-  Zone('P3', 'المرحلة الثالثة (مجاورات 25-36)', 1, 1, 29.8250, 31.3600),
-  Zone('YAS', 'حي الياسمين (الامتداد)', 2, 1, 29.8200, 31.3760),
-  Zone('NAR', 'حي النرجس (الامتداد)', 2, 2, 29.8100, 31.3700),
+/// أماكن حقيقية في 15 مايو، بإحداثياتها من خريطة OpenStreetMap
+/// (اتجمعت من بيانات OpenFreeMap في نوفمبر 2026).
+const List<Place> places = [
+  Place('businessmen', 'حي رجال الأعمال', 'حي', 29.83325, 31.36169),
+  Place('hospital', 'مستشفى 15 مايو النموذجي', 'مستشفى', 29.82896, 31.36285),
+  Place('authority', 'جهاز مدينة 15 مايو', 'مصالح حكومية', 29.82646, 31.36437),
+  Place('othaim', 'العثيم مايو', 'سوبر ماركت', 29.82767, 31.36997),
+  Place('souq12', 'سوق مجاورة 12', 'سوق', 29.81912, 31.36134),
+  Place('omar', 'ميدان عمر بن الخطاب', 'ميدان', 29.84125, 31.36478),
+  Place('sadat', 'ميدان السادات', 'ميدان', 29.84210, 31.37531),
+  Place('tawhid', 'ميدان التوحيد والنور', 'ميدان', 29.82866, 31.37030),
+  Place('shaarawy', 'ميدان الشيخ الشعراوي', 'ميدان', 29.83062, 31.37567),
+  Place('nasr', 'ميدان النصر', 'ميدان', 29.83799, 31.37701),
+  Place('m18', 'ميدان مجاورة 18', 'ميدان', 29.83291, 31.38203),
+  Place('h1', 'حي ح - مجاورة 1', 'حي ح', 29.83763, 31.36340),
+  Place('j10', 'حي ج - مجاورة 10', 'حي ج', 29.82158, 31.36721),
+  Place('z9', 'حي زين - مجاورة 9', 'حي زين', 29.82434, 31.35591),
+  Place('e4', 'حي هـ - مجاورة 4', 'حي هـ', 29.83902, 31.35978),
+  Place('w7', 'حي و - مجاورة 7', 'حي و', 29.82646, 31.35815),
 ];
 
-/// المجاورة رقم n تبع أنهي مرحلة.
-String zoneForMugawra(int n) => n <= 12 ? 'P1' : n <= 24 ? 'P2' : 'P3';
+Place placeById(String id) => places.firstWhere((p) => p.id == id);
 
-Zone _z(String id) => zones.firstWhere((z) => z.id == id);
-
-/// الأماكن: كل المجاورات من 1 لـ 36، والأحياء والمعالم المعروفة.
-/// مكان المجاورة على الخريطة = مركز مرحلتها (لحد ما نعرف إحداثياتها الحقيقية).
-final List<Place> places = [
-  Place('mug3', 'مجاورة 3 (حي رجال الأعمال)', 'P1', _z('P1').lat, _z('P1').lng),
-  Place('hospital', 'مستشفى 15 مايو العام', 'P2', _z('P2').lat, _z('P2').lng),
-  Place('authority', 'جهاز مدينة 15 مايو', 'P2', _z('P2').lat, _z('P2').lng),
-  for (var n = 1; n <= 36; n++)
-    if (n != 3)
-      Place('mug$n', 'مجاورة $n', zoneForMugawra(n),
-          _z(zoneForMugawra(n)).lat, _z(zoneForMugawra(n)).lng),
-];
-
-Zone zoneById(String id) => zones.firstWhere((z) => z.id == id);
-
-/// أقرب منطقة لنقطة على الخريطة.
-Zone nearestZone(double lat, double lng) {
-  Zone best = zones.first;
+/// أقرب مكان معروف لنقطة على الخريطة (علشان نسمّي النقطة اللي دوس عليها).
+Place nearestPlace(double lat, double lng) {
+  Place best = places.first;
   double bestD = double.infinity;
-  for (final z in zones) {
-    final d = distanceMeters(lat, lng, z.lat, z.lng);
+  for (final p in places) {
+    final d = distanceMeters(lat, lng, p.lat, p.lng);
     if (d < bestD) {
       bestD = d;
-      best = z;
+      best = p;
     }
   }
   return best;
@@ -78,7 +55,7 @@ Zone nearestZone(double lat, double lng) {
 bool insideServiceArea(double lat, double lng) =>
     distanceMeters(lat, lng, cityLat, cityLng) <= 6000;
 
-/// المسافة بالمتر بين نقطتين (معادلة هافرساين).
+/// المسافة بالمتر بين نقطتين في خط مستقيم (معادلة هافرساين).
 double distanceMeters(double lat1, double lng1, double lat2, double lng2) {
   const r = 6371000.0;
   double rad(double d) => d * math.pi / 180;

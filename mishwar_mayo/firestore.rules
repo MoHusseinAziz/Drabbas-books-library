@@ -59,14 +59,17 @@ service cloud.firestore {
       function isRider() { return signedIn() && ride().riderId == request.auth.uid; }
       function isDriver() { return signedIn() && ride().get('driverId', '') == request.auth.uid; }
 
-      // السعر لازم يطابق جدول الأسعار، علشان محدش يطلب رحلة بسعر من عنده
+      // السعر لازم يطابق جدول الأسعار بالكيلو، والمسافة ماتقلش عن الخط
+      // المستقيم بين النقطتين، علشان محدش يطلب رحلة بسعر من عنده.
       function priceOk(r) {
-        let t = get(/databases/$(db)/documents/settings/pricing).data;
-        let dx = math.abs(r.pickup.gx - r.dropoff.gx);
-        let dy = math.abs(r.pickup.gy - r.dropoff.gy);
-        let m = dx > dy ? dx : dy;
-        let d = m > 2 ? 2 : m;
-        return r.price == t[r.vehicle][d];
+        let f = get(/databases/$(db)/documents/settings/pricing).data[r.vehicle];
+        let raw = math.floor(f.base + f.perKm * r.distanceM / 1000.0 + 0.5);
+        let p = raw < f.min ? f.min : (raw > 500 ? 500 : raw);
+        let dx = (r.dropoff.lng - r.pickup.lng) * 96500;
+        let dy = (r.dropoff.lat - r.pickup.lat) * 111000;
+        return r.distanceM is int && r.distanceM >= 0 && r.distanceM <= 30000
+          && r.distanceM >= math.sqrt(dx * dx + dy * dy) * 0.95
+          && r.price == p;
       }
 
       allow read: if isAdmin() || isRider() || isDriver()

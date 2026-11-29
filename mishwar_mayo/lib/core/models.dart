@@ -1,5 +1,5 @@
 import 'pricing.dart';
-import 'zones.dart';
+import 'zones.dart' show Place;
 
 enum RideStatus { searching, accepted, arrived, ongoing, completed, cancelled }
 
@@ -46,29 +46,17 @@ class Spot {
   final String name;
   final double lat;
   final double lng;
-  final String zoneId;
-  const Spot(this.name, this.lat, this.lng, this.zoneId);
+  const Spot(this.name, this.lat, this.lng);
 
-  Zone get zone => zoneById(zoneId);
-
-  factory Spot.fromPlace(Place p) => Spot(p.name, p.lat, p.lng, p.zoneId);
-  factory Spot.fromZone(Zone z) => Spot(z.name, z.lat, z.lng, z.id);
+  factory Spot.fromPlace(Place p) => Spot(p.name, p.lat, p.lng);
 
   factory Spot.fromMap(Map<String, dynamic> m) => Spot(
         m['name'] as String? ?? '',
         (m['lat'] as num).toDouble(),
         (m['lng'] as num).toDouble(),
-        m['zone'] as String? ?? 'A',
       );
 
-  Map<String, dynamic> toMap() => {
-        'name': name,
-        'lat': lat,
-        'lng': lng,
-        'zone': zoneId,
-        'gx': zone.gx,
-        'gy': zone.gy,
-      };
+  Map<String, dynamic> toMap() => {'name': name, 'lat': lat, 'lng': lng};
 }
 
 class Ride {
@@ -85,6 +73,8 @@ class Ride {
   final Spot pickup;
   final Spot dropoff;
   final int price;
+  final int distanceM;
+  final int durationS;
   final RideStatus status;
   final double? driverLat;
   final double? driverLng;
@@ -105,6 +95,8 @@ class Ride {
     required this.pickup,
     required this.dropoff,
     required this.price,
+    this.distanceM = 0,
+    this.durationS = 0,
     required this.status,
     this.driverLat,
     this.driverLng,
@@ -126,6 +118,8 @@ class Ride {
         pickup: Spot.fromMap(Map<String, dynamic>.from(m['pickup'] as Map)),
         dropoff: Spot.fromMap(Map<String, dynamic>.from(m['dropoff'] as Map)),
         price: (m['price'] as num).toInt(),
+        distanceM: (m['distanceM'] as num?)?.toInt() ?? 0,
+        durationS: (m['durationS'] as num?)?.toInt() ?? 0,
         status: RideStatusX.parse(m['status'] as String?),
         driverLat: (m['driverLat'] as num?)?.toDouble(),
         driverLng: (m['driverLng'] as num?)?.toDouble(),

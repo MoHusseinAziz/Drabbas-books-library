@@ -1,17 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const brandGreen = Color(0xFF0E6B57);
-const brandAmber = Color(0xFFE3A21A);
+// ألوان ثيم قاف (qafed.com)
+const qafMidnight = Color(0xFF040345); // الأساسي: كحلي غامق
+const qafLime = Color(0xFFB9FA3C); // المميز: أخضر ليموني
+const qafIvory = Color(0xFFF4F4F4); // الخلفية
+const qafInk = Color(0xFF1A1A1A); // الكتابة
+const qafRoyal = Color(0xFF0202B9); // اللينكات
+const qafGreen = Color(0xFF1E7B4E); // الكاش والنجاح
 
 ThemeData buildTheme(Brightness b) {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: brandGreen,
-    brightness: b,
-    secondary: brandAmber,
+  final dark = b == Brightness.dark;
+  final scheme = ColorScheme.fromSeed(seedColor: qafMidnight, brightness: b).copyWith(
+    primary: dark ? qafLime : qafMidnight,
+    onPrimary: dark ? qafMidnight : const Color(0xFFF7FDEB),
+    secondary: qafLime,
+    onSecondary: qafMidnight,
+    tertiary: qafRoyal,
+    surface: dark ? const Color(0xFF100F33) : Colors.white,
+    onSurface: dark ? qafIvory : qafInk,
+    surfaceContainerHighest: dark ? const Color(0xFF1A1946) : const Color(0xFFEDEDF2),
   );
   return ThemeData(
     colorScheme: scheme,
+    scaffoldBackgroundColor: dark ? const Color(0xFF07061F) : qafIvory,
     fontFamily: 'sans-serif',
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(

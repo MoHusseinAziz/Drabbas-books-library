@@ -13,10 +13,11 @@ let env;
 const PH = { rider: '+201000000001', driver: '+201000000002', driver2: '+201000000003', other: '+201000000004' };
 const db = (uid) => env.authenticatedContext(uid, { phone_number: PH[uid] ?? '+201099999999' }).firestore();
 
-const spot = (zone, gx, gy) => ({ name: zone, lat: 29.85, lng: 31.38, zone, gx, gy });
+const spot = (name, lat, lng) => ({ name, lat, lng });
 const ride = (over = {}) => ({
   riderId: 'rider', riderName: 'راكب', riderPhone: PH.rider, vehicle: 'car',
-  pickup: spot('A', 0, 0), dropoff: spot('C', 2, 0), price: 45, status: 'searching', ...over,
+  pickup: spot('حي رجال الأعمال', 29.83325, 31.36169), dropoff: spot('العثيم مايو', 29.82767, 31.36997),
+  distanceM: 2700, durationS: 400, price: 24, status: 'searching', ...over,
 });
 
 before(async () => {
@@ -31,7 +32,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const d = ctx.firestore();
-    await setDoc(doc(d, 'settings/pricing'), { car: [20, 30, 45], moto: [10, 15, 25], commissionPercent: 10 });
+    await setDoc(doc(d, 'settings/pricing'), { car: { base: 10, perKm: 5, min: 20 }, moto: { base: 5, perKm: 2.5, min: 10 }, commissionPercent: 10 });
     await setDoc(doc(d, 'users/admin'), { name: 'إدارة', phone: '', role: 'admin' });
     await setDoc(doc(d, 'users/rider'), { name: 'راكب', phone: PH.rider, role: 'rider' });
     const drv = (status) => ({ status, vehicle: 'car', carModel: 'فيرنا', plate: '123', online: false, ratingSum: 0, ratingCount: 0 });
@@ -77,6 +78,13 @@ test('الراكب يطلب رحلة بالسعر الصح', async () => {
 });
 test('الراكب ميقدرش يطلب بسعر من عنده', async () => {
   await assertFails(setDoc(doc(db('rider'), 'rides/r1'), ride({ price: 5 })));
+});
+test('سعر الموتو بالكيلو وأقل سعر', async () => {
+  await assertSucceeds(setDoc(doc(db('rider'), 'rides/r1'), ride({ vehicle: 'moto', price: 12 })));
+  await assertSucceeds(setDoc(doc(db('rider'), 'rides/r2'), ride({ dropoff: spot('قريب', 29.8335, 31.3618), distanceM: 200, price: 20 })));
+});
+test('الراكب ميقدرش يكتب مسافة أقصر من الحقيقة علشان يدفع أقل', async () => {
+  await assertFails(setDoc(doc(db('rider'), 'rides/r1'), ride({ distanceM: 100, price: 20 })));
 });
 test('الراكب ميقدرش يطلب باسم حد تاني', async () => {
   await assertFails(setDoc(doc(db('other'), 'rides/r1'), ride()));
@@ -135,6 +143,6 @@ test('تقييم السواق بيزيد من 1 لـ 5 بس', async () => {
 
 // ---------- الأسعار ----------
 test('الأدمن بس يغيّر الأسعار', async () => {
-  await assertFails(setDoc(doc(db('driver'), 'settings/pricing'), { car: [99, 99, 99] }));
-  await assertSucceeds(setDoc(doc(db('admin'), 'settings/pricing'), { car: [25, 35, 50], moto: [10, 15, 25], commissionPercent: 10 }));
+  await assertFails(setDoc(doc(db('driver'), 'settings/pricing'), { car: { base: 99, perKm: 99, min: 99 } }));
+  await assertSucceeds(setDoc(doc(db('admin'), 'settings/pricing'), { car: { base: 12, perKm: 6, min: 25 }, moto: { base: 5, perKm: 2.5, min: 10 }, commissionPercent: 10 }));
 });

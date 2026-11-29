@@ -70,6 +70,8 @@ class Repo {
     required Spot pickup,
     required Spot dropoff,
     required int price,
+    required int distanceM,
+    required int durationS,
   }) async {
     final doc = await _rides.add({
       'riderId': uid,
@@ -79,6 +81,8 @@ class Repo {
       'pickup': pickup.toMap(),
       'dropoff': dropoff.toMap(),
       'price': price,
+      'distanceM': distanceM,
+      'durationS': durationS,
       'status': RideStatus.searching.name,
       'createdAt': FieldValue.serverTimestamp(),
     });
