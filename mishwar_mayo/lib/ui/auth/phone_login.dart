@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../common/theme.dart';
 
 /// يحوّل رقم مصري زي 01012345678 لـ +201012345678. يرجّع null لو الرقم غلط.
@@ -146,6 +148,12 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                 child: const Text('غيّر الرقم'),
               ),
             ],
+            const SizedBox(height: 24),
+            TextButton(
+              onPressed: () => launchUrl(Uri.parse('${Uri.base.origin}${Uri.base.path}?demo=1'),
+                  webOnlyWindowName: '_self'),
+              child: const Text('جرّب نسخة العرض من غير تسجيل'),
+            ),
           ],
         ),
       ),

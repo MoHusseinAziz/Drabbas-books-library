@@ -18,7 +18,10 @@ import 'ui/track/track_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // ?demo=1 في اللينك بيفتح نسخة العرض حتى بعد ربط Firebase.
+  final demo = Uri.base.queryParameters['demo'] == '1';
   try {
+    if (demo) throw StateError('demo');
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     Repo.instance = FirebaseRepo();
   } catch (_) {

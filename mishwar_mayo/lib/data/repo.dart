@@ -338,10 +338,10 @@ class FirebaseRepo implements Repo {
   Stream<List<Ride>> watchMyRides() => _rides
       .where('riderId', isEqualTo: uid)
       .where('status', whereIn: [RideStatus.completed.name, RideStatus.cancelled.name])
-      .orderBy('createdAt', descending: true)
-      .limit(50)
       .snapshots()
-      .map(_ridesOf);
+      // الترتيب على الموبايل، علشان منحتاجش فهرس مركّب في Firestore.
+      .map((q) => _ridesOf(q)
+        ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0))));
 
   @override
   Future<void> savePlace(String key, Spot spot) =>
