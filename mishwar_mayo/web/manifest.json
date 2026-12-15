@@ -1,11 +1,11 @@
 {
-    "name": "mishwar_mayo",
-    "short_name": "mishwar_mayo",
-    "start_url": ".",
+    "name": "مشوار مايو",
+    "short_name": "مشوار",
+    "start_url": "./",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F4F4F4",
+    "theme_color": "#040345",
+    "description": "توصيل جوه 15 مايو بسعر معروف",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
@@ -31,5 +31,8 @@
             "type": "image/png",
             "purpose": "maskable"
         }
-    ]
+    ],
+    "lang": "ar",
+    "dir": "rtl",
+    "scope": "./"
 }
