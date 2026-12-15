@@ -20,7 +20,7 @@ class AdminHome extends StatelessWidget {
             IconButton(
                 tooltip: 'خروج',
                 icon: const Icon(Icons.logout),
-                onPressed: () => Repo.instance.auth.signOut()),
+                onPressed: () => Repo.instance.signOut()),
           ],
           bottom: const TabBar(tabs: [
             Tab(text: 'السواقين'),

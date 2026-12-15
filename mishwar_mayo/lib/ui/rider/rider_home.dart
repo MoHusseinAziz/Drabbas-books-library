@@ -86,7 +86,7 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
   @override
   void initState() {
     super.initState();
-    _useMyLocation(silent: true);
+    if (!Repo.instance.isDemo) _useMyLocation(silent: true);
   }
 
   Future<void> _useMyLocation({bool silent = false}) async {
@@ -178,7 +178,7 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
             tooltip: _dropoff == null ? 'خروج' : 'رجوع',
             onTap: () {
               if (_dropoff == null) {
-                Repo.instance.auth.signOut();
+                Repo.instance.signOut();
               } else {
                 setState(() {
                   _dropoff = null;

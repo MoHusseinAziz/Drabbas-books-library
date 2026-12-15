@@ -27,7 +27,7 @@ class DriverHome extends StatelessWidget {
           body: 'الإدارة هتتواصل معاك على ${me.phone} علشان تشوف البطاقة والرخصة. '
               'أول ما يوافقوا، الشاشة دي هتتغير لوحدها.',
           action: TextButton(
-              onPressed: () => Repo.instance.auth.signOut(),
+              onPressed: () => Repo.instance.signOut(),
               child: const Text('خروج')),
         );
       case DriverStatus.blocked:
@@ -36,7 +36,7 @@ class DriverHome extends StatelessWidget {
           title: 'حسابك موقوف',
           body: 'تواصل مع الإدارة لو فيه سوء فهم.',
           action: TextButton(
-              onPressed: () => Repo.instance.auth.signOut(),
+              onPressed: () => Repo.instance.signOut(),
               child: const Text('خروج')),
         );
       case DriverStatus.approved:
@@ -69,6 +69,7 @@ class _DriverDashboardState extends State<_DriverDashboard> {
   @override
   void initState() {
     super.initState();
+    if (Repo.instance.isDemo) return;
     LocationService.current().then((p) {
       if (mounted) setState(() => _pos = p);
     });
@@ -103,7 +104,7 @@ class _DriverDashboardState extends State<_DriverDashboard> {
               icon: const Icon(Icons.logout),
               onPressed: () async {
                 await Repo.instance.setOnline(false);
-                await Repo.instance.auth.signOut();
+                await Repo.instance.signOut();
               }),
         ],
       ),
@@ -237,6 +238,7 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
   @override
   void initState() {
     super.initState();
+    if (Repo.instance.isDemo) return; // في العرض العربية بتتحرك لوحدها
     _sub = LocationService.track().listen((p) {
       setState(() => _me = LatLng(p.latitude, p.longitude));
       Repo.instance
@@ -275,7 +277,7 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: Column(children: [
-        Expanded(child: CityMap(pickup: r.pickup, dropoff: r.dropoff, car: _me)),
+        Expanded(child: CityMap(pickup: r.pickup, dropoff: r.dropoff, car: _me ?? (r.driverLat == null ? null : LatLng(r.driverLat!, r.driverLng!)))),
         Material(
           elevation: 8,
           child: SafeArea(

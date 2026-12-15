@@ -6,15 +6,12 @@ import '../../core/models.dart';
 import '../../core/zones.dart';
 import 'theme.dart';
 
-/// مزوّد الخرايط: CARTO (مجاني، مبني على OpenStreetMap).
-/// الحد المجاني حوالي 75 ألف مشاهدة في الشهر. لو زاد الاستخدام، ممكن
-/// تتبدل بـ OpenFreeMap أو سيرفر خرايط خاص من غير ما يتغير باقي الكود.
+/// مزوّد الخرايط: OpenStreetMap (مجاني ومن غير مفتاح).
+/// سياسة الاستخدام بتسمح بالاستخدام الخفيف زي التجربة والبداية. لما عدد
+/// المستخدمين يكبر، يتبدل الرابط ده بمزوّد مدفوع رخيص أو سيرفر خرايط خاص،
+/// من غير ما يتغير باقي الكود.
 class MapTiles {
-  static const light =
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-  static const dark =
-      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-  static const subdomains = ['a', 'b', 'c', 'd'];
+  static const url = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 }
 
 /// خريطة المدينة: نقطة الركوب، الوجهة، الطريق الحقيقي، والعربية.
@@ -90,10 +87,9 @@ class _CityMapState extends State<CityMap> {
       ),
       children: [
         TileLayer(
-          urlTemplate: dark ? MapTiles.dark : MapTiles.light,
-          subdomains: MapTiles.subdomains,
-          retinaMode: RetinaMode.isHighDensity(context),
+          urlTemplate: MapTiles.url,
           userAgentPackageName: 'com.mishwarmayo.mishwar_mayo',
+          tileBuilder: dark ? darkModeTileBuilder : null,
         ),
         if (widget.route != null && widget.route!.length > 1)
           PolylineLayer(polylines: [
@@ -149,8 +145,7 @@ class _CityMapState extends State<CityMap> {
         const RichAttributionWidget(
           alignment: AttributionAlignment.bottomLeft,
           attributions: [
-            TextSourceAttribution('© OpenStreetMap'),
-            TextSourceAttribution('© CARTO'),
+            TextSourceAttribution('© OpenStreetMap contributors'),
             TextSourceAttribution('OSRM'),
           ],
         ),

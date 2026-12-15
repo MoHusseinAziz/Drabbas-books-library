@@ -1,13 +1,14 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/models.dart';
+import 'data/demo_repo.dart';
 import 'data/repo.dart';
 import 'firebase_options.dart';
 import 'ui/admin/admin_home.dart';
+import 'ui/auth/demo_login.dart';
 import 'ui/auth/phone_login.dart';
 import 'ui/auth/profile_setup.dart';
 import 'ui/common/theme.dart';
@@ -16,18 +17,18 @@ import 'ui/rider/rider_home.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  String? setupError;
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  } catch (e) {
-    setupError = '$e';
+    Repo.instance = FirebaseRepo();
+  } catch (_) {
+    // لسه مفيش مشروع Firebase متوصّل: نشتغل في وضع العرض التجريبي.
+    Repo.instance = DemoRepo();
   }
-  runApp(MishwarApp(setupError: setupError));
+  runApp(const MishwarApp());
 }
 
 class MishwarApp extends StatelessWidget {
-  final String? setupError;
-  const MishwarApp({super.key, this.setupError});
+  const MishwarApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -42,13 +43,7 @@ class MishwarApp extends StatelessWidget {
       ],
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      home: setupError != null
-          ? MessageScreen(
-              icon: Icons.build,
-              title: 'التطبيق لسه مش متوصّل',
-              body: 'محتاجين نربط التطبيق بمشروع Firebase الأول (التفاصيل في README).\n\n$setupError',
-            )
-          : const AuthGate(),
+      home: const AuthGate(),
     );
   }
 }
@@ -59,13 +54,15 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+    return StreamBuilder<String?>(
+      stream: Repo.instance.authState(),
       builder: (context, auth) {
         if (auth.connectionState == ConnectionState.waiting) return const LoadingScreen();
-        if (auth.data == null) return const PhoneLoginScreen();
+        if (auth.data == null) {
+          return Repo.instance.isDemo ? const DemoLoginScreen() : const PhoneLoginScreen();
+        }
         return StreamBuilder<AppUser?>(
-          key: ValueKey(auth.data!.uid),
+          key: ValueKey(auth.data!),
           stream: Repo.instance.watchMe(),
           builder: (context, snap) {
             if (snap.connectionState == ConnectionState.waiting) return const LoadingScreen();
