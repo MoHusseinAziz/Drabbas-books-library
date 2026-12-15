@@ -6,6 +6,8 @@ import '../../core/pricing.dart';
 import '../../data/repo.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
+import '../common/chat_screen.dart';
+import '../track/track_screen.dart';
 import 'rider_account.dart';
 
 /// شاشة الراكب من أول ما يطلب لحد ما يوصل ويقيّم.
@@ -59,7 +61,9 @@ class _Panel extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await Repo.instance.setRideStatus(ride.id, RideStatus.cancelled);
+    if (ok == true) {
+      await Repo.instance.setRideStatus(ride.id, RideStatus.cancelled, shareToken: ride.shareToken);
+    }
   }
 
   @override
@@ -76,6 +80,12 @@ class _Panel extends StatelessWidget {
         trip,
         Text('${ride.vehicle.label} · ${ride.price} جنيه', textAlign: TextAlign.center),
         const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => shareTrip(context, ride),
+          icon: const Icon(Icons.share_location),
+          label: const Text('شارك رحلتك مع أهلك'),
+        ),
+        const SizedBox(height: 8),
         OutlinedButton(onPressed: () => _cancel(context), child: const Text('إلغاء الطلب')),
       ]);
     }
@@ -93,13 +103,31 @@ class _Panel extends StatelessWidget {
       const SizedBox(height: 12),
       Row(children: [
         Expanded(
-          child: OutlinedButton.icon(
-            onPressed: () => callNumber(context, ride.driverPhone ?? ''),
-            icon: const Icon(Icons.call),
-            label: const Text('اتصل بالسواق'),
+          child: FilledButton.tonalIcon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ChatScreen(
+                    rideId: ride.id,
+                    otherName: (ride.driverName ?? 'السواق').split(' ').first,
+                    quickReplies: ChatScreen.riderReplies))),
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: Text('رسالة لـ ${(ride.driverName ?? 'السواق').split(' ').first}'),
           ),
         ),
         const SizedBox(width: 8),
+        IconButton.outlined(
+          tooltip: 'اتصل بالسواق',
+          onPressed: () => callNumber(context, ride.driverPhone ?? ''),
+          icon: const Icon(Icons.call),
+        ),
+        const SizedBox(width: 8),
+        IconButton.outlined(
+          tooltip: 'شارك رحلتك',
+          onPressed: () => shareTrip(context, ride),
+          icon: Icon(ride.shareToken == null ? Icons.share_location : Icons.share),
+        ),
+      ]),
+      const SizedBox(height: 8),
+      Row(children: [
         Expanded(
           child: ride.status == RideStatus.ongoing
               ? FilledButton.icon(

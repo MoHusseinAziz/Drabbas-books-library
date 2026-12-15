@@ -147,9 +147,53 @@ service cloud.firestore {
              || (ride().status == 'ongoing' && next().status == 'completed')))
         // السواق يبعت مكانه أثناء الرحلة
         || (isDriver() && ride().status in ['accepted', 'arrived', 'ongoing']
-            && changedOnly(['driverLat', 'driverLng']));
+            && changedOnly(['driverLat', 'driverLng']))
+        // الراكب يشارك رحلته بلينك (مرة واحدة)، ولازم صفحة اللينك تتعمل معاها
+        || (isRider() && ride().status in ['searching', 'accepted', 'arrived', 'ongoing']
+            && !('shareToken' in ride()) && changedOnly(['shareToken'])
+            && next().shareToken is string && next().shareToken.size() >= 20
+            && existsAfter(/databases/$(db)/documents/shares/$(next().shareToken)));
 
       allow delete: if isAdmin();
+    }
+
+    // ---------- الشات بين الراكب والسواق ----------
+    // بس طرفين الرحلة، وبس وهي شغالة، ومحدش يعدّل أو يمسح رسالة.
+    match /rides/{rideId}/messages/{msgId} {
+      function r() { return get(/databases/$(db)/documents/rides/$(rideId)).data; }
+      function party() {
+        return signedIn() && (r().riderId == request.auth.uid || r().get('driverId', '') == request.auth.uid);
+      }
+      allow read: if party() || isAdmin();
+      allow create: if party()
+        && r().status in ['accepted', 'arrived', 'ongoing']
+        && request.resource.data.keys().hasOnly(['from', 'text', 'at'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------- لينك متابعة الرحلة ----------
+    // أي حد معاه الرمز (24 حرف عشوائي) يقدر يقرا المستند ده بس، من غير ما
+    // يقدر يعرض قايمة باللينكات. وفيه بيانات قليلة من غير أرقام تليفونات.
+    match /shares/{token} {
+      function rideAfter(id) { return getAfter(/databases/$(db)/documents/rides/$(id)).data; }
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn() && token.size() >= 20
+        && request.resource.data.keys().hasOnly(['rideId', 'riderName', 'driverName', 'car', 'plate',
+                                                  'status', 'pickup', 'dropoff', 'driverLat', 'driverLng'])
+        && rideAfter(request.resource.data.rideId).riderId == request.auth.uid
+        && rideAfter(request.resource.data.rideId).shareToken == token
+        && request.resource.data.status == rideAfter(request.resource.data.rideId).status;
+      allow update: if signedIn()
+        && changedOnly(['status', 'driverLat', 'driverLng', 'driverName', 'car', 'plate'])
+        && (rideAfter(resource.data.rideId).riderId == request.auth.uid
+            || rideAfter(resource.data.rideId).get('driverId', '') == request.auth.uid)
+        && request.resource.data.status == rideAfter(resource.data.rideId).status;
+      allow delete: if false;
     }
   }
 }

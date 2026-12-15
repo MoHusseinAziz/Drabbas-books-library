@@ -40,6 +40,7 @@ class DemoRepo implements Repo {
   final List<Ride> _rides = [];
   final List<Report> _reports = [];
   final List<Settlement> _settlements = [];
+  final Map<String, List<ChatMessage>> _messages = {};
   final List<Timer> _timers = [];
   int _seq = 0;
   final _rand = math.Random();
@@ -377,6 +378,7 @@ class DemoRepo implements Repo {
         driverLng: lng ?? r.driverLng,
         riderRating: rating ?? r.riderRating,
         createdAt: r.createdAt,
+        shareToken: r.shareToken,
       );
 
   @override
@@ -420,7 +422,7 @@ class DemoRepo implements Repo {
   }
 
   @override
-  Future<void> setRideStatus(String rideId, RideStatus s) async {
+  Future<void> setRideStatus(String rideId, RideStatus s, {String? shareToken}) async {
     final r = _byId(rideId);
     if (r == null) return;
     _put(_copy(r, status: s));
@@ -434,7 +436,91 @@ class DemoRepo implements Repo {
   }
 
   @override
-  Future<void> updateDriverLocation(String rideId, double lat, double lng) async {}
+  Future<void> updateDriverLocation(String rideId, double lat, double lng, {String? shareToken}) async {}
+
+  @override
+  Stream<List<ChatMessage>> watchMessages(String rideId) =>
+      _watch(() => [...?_messages[rideId]]);
+
+  @override
+  Future<void> sendMessage(String rideId, String text) async {
+    _addMessage(rideId, uid, text);
+    // الطرف الوهمي بيرد بعد ثانيتين.
+    final r = _byId(rideId);
+    if (r == null) return;
+    final botIsDriver = r.driverId == _botDriver.uid && uid == r.riderId;
+    final botIsRider = r.riderId == 'demo-bot-rider' && uid == r.driverId;
+    if (!botIsDriver && !botIsRider) return;
+    _later(const Duration(seconds: 2), () {
+      final now = _byId(rideId);
+      if (now == null || !now.status.isActive) return;
+      _addMessage(rideId, botIsDriver ? _botDriver.uid : 'demo-bot-rider',
+          botIsDriver ? _driverReply(text, now) : _riderReply(text));
+    });
+  }
+
+  void _addMessage(String rideId, String from, String text) {
+    (_messages[rideId] ??= []).add(
+        ChatMessage(id: 'm-${_seq++}', from: from, text: text, at: DateTime.now()));
+    _emit();
+  }
+
+  String _driverReply(String text, Ride r) {
+    if (text.contains('فين') || text.contains('قدامك')) {
+      return r.status == RideStatus.arrived ? 'أنا وصلت ومستنيك تحت' : 'قدامي دقيقتين وأكون عندك';
+    }
+    if (text.contains('مستني')) return 'تمام، جاي حالاً';
+    if (text.contains('اتصل')) return 'حاضر، هتصل بيك أول ما أوصل';
+    return 'تمام 👍';
+  }
+
+  String _riderReply(String text) {
+    if (text.contains('وصلت')) return 'نازلة حالاً';
+    if (text.contains('فين')) return 'أنا واقفة قدام البوابة';
+    return 'تمام، شكراً';
+  }
+
+  @override
+  Future<String> shareRide(Ride ride) async {
+    final r = _byId(ride.id);
+    if (r?.shareToken != null) return r!.shareToken!;
+    final token = newShareToken();
+    if (r != null) {
+      _put(Ride(
+        id: r.id,
+        riderId: r.riderId,
+        riderName: r.riderName,
+        riderPhone: r.riderPhone,
+        driverId: r.driverId,
+        driverName: r.driverName,
+        driverPhone: r.driverPhone,
+        driverCar: r.driverCar,
+        driverPlate: r.driverPlate,
+        vehicle: r.vehicle,
+        pickup: r.pickup,
+        dropoff: r.dropoff,
+        price: r.price,
+        distanceM: r.distanceM,
+        durationS: r.durationS,
+        commission: r.commission,
+        status: r.status,
+        driverLat: r.driverLat,
+        driverLng: r.driverLng,
+        riderRating: r.riderRating,
+        createdAt: r.createdAt,
+        shareToken: token,
+      ));
+    }
+    return token;
+  }
+
+  @override
+  Stream<SharedTrip?> watchShare(String token) => _watch(() {
+        for (final r in _rides) {
+          if (r.shareToken == token) return SharedTrip.fromRide(token, r);
+        }
+        return null;
+      });
 
   @override
   Future<void> rateDriver(Ride ride, int stars) async {

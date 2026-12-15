@@ -9,6 +9,7 @@ import '../../core/pricing.dart';
 import '../../core/zones.dart';
 import '../../data/location.dart';
 import '../../data/repo.dart';
+import '../common/chat_screen.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
 
@@ -318,7 +319,8 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
     _sub = LocationService.track().listen((p) {
       setState(() => _me = LatLng(p.latitude, p.longitude));
       Repo.instance
-          .updateDriverLocation(widget.ride.id, p.latitude, p.longitude)
+          .updateDriverLocation(widget.ride.id, p.latitude, p.longitude,
+              shareToken: widget.ride.shareToken)
           .catchError((_) {});
     });
   }
@@ -332,7 +334,7 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
   Future<void> _set(RideStatus s) async {
     setState(() => _busy = true);
     try {
-      await Repo.instance.setRideStatus(widget.ride.id, s);
+      await Repo.instance.setRideStatus(widget.ride.id, s, shareToken: widget.ride.shareToken);
     } catch (_) {
       if (mounted) showMsg(context, 'محصلش، اتأكد من النت');
     } finally {
@@ -374,10 +376,20 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
                   Row(children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => callNumber(context, r.riderPhone),
-                        icon: const Icon(Icons.call),
-                        label: const Text('اتصل'),
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => ChatScreen(
+                                rideId: r.id,
+                                otherName: r.riderName.split(' ').first,
+                                quickReplies: ChatScreen.driverReplies))),
+                        icon: const Icon(Icons.chat_bubble_outline),
+                        label: const Text('رسالة'),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      tooltip: 'اتصل',
+                      onPressed: () => callNumber(context, r.riderPhone),
+                      icon: const Icon(Icons.call),
                     ),
                     const SizedBox(width: 8),
                     Expanded(

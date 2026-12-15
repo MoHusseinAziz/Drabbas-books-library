@@ -14,6 +14,7 @@ import 'ui/auth/profile_setup.dart';
 import 'ui/common/theme.dart';
 import 'ui/driver/driver_home.dart';
 import 'ui/rider/rider_home.dart';
+import 'ui/track/track_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,9 +44,15 @@ class MishwarApp extends StatelessWidget {
       ],
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      home: const AuthGate(),
+      // لينك متابعة رحلة (?track=...) بيفتح شاشة المتابعة من غير تسجيل دخول.
+      home: _trackToken() != null ? TrackScreen(token: _trackToken()!) : const AuthGate(),
     );
   }
+}
+
+String? _trackToken() {
+  final t = Uri.base.queryParameters['track'];
+  return (t != null && RegExp(r'^[A-Za-z0-9]{20,40}$').hasMatch(t)) ? t : null;
 }
 
 /// بيحدد يفتح أنهي شاشة: تسجيل دخول، بيانات أول مرة، راكب، سواق، ولا إدارة.

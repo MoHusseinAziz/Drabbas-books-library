@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'pricing.dart';
 import 'zones.dart' show Place;
 
@@ -82,6 +84,9 @@ class Ride {
   final int? riderRating; // تقييم الراكب للسواق
   final DateTime? createdAt;
 
+  /// رمز لينك المتابعة لو الراكب شارك رحلته.
+  final String? shareToken;
+
   const Ride({
     required this.id,
     required this.riderId,
@@ -104,6 +109,7 @@ class Ride {
     this.driverLng,
     this.riderRating,
     this.createdAt,
+    this.shareToken,
   });
 
   factory Ride.fromMap(String id, Map<String, dynamic> m) => Ride(
@@ -128,6 +134,7 @@ class Ride {
         driverLng: (m['driverLng'] as num?)?.toDouble(),
         riderRating: (m['riderRating'] as num?)?.toInt(),
         createdAt: _toDate(m['createdAt']),
+        shareToken: m['shareToken'] as String?,
       );
 }
 
@@ -265,4 +272,100 @@ DateTime? _toDate(dynamic v) {
   } catch (_) {
     return null;
   }
+}
+
+
+/// رسالة في الشات بين الراكب والسواق أثناء الرحلة.
+class ChatMessage {
+  final String id;
+  final String from;
+  final String text;
+  final DateTime? at;
+  const ChatMessage({required this.id, required this.from, required this.text, this.at});
+
+  factory ChatMessage.fromMap(String id, Map<String, dynamic> m) => ChatMessage(
+        id: id,
+        from: m['from'] as String? ?? '',
+        text: m['text'] as String? ?? '',
+        at: _toDate(m['at']),
+      );
+}
+
+/// اللي بيظهر في لينك متابعة الرحلة: بيانات قليلة بس، من غير أرقام تليفونات.
+class SharedTrip {
+  final String token;
+  final String rideId;
+  final String riderName;
+  final String driverName;
+  final String car;
+  final String plate;
+  final RideStatus status;
+  final Spot pickup;
+  final Spot dropoff;
+  final double? driverLat;
+  final double? driverLng;
+  const SharedTrip({
+    required this.token,
+    required this.rideId,
+    required this.riderName,
+    required this.driverName,
+    required this.car,
+    required this.plate,
+    required this.status,
+    required this.pickup,
+    required this.dropoff,
+    this.driverLat,
+    this.driverLng,
+  });
+
+  /// الاسم الأول بس، علشان الخصوصية.
+  static String firstName(String? n) => (n ?? '').trim().split(' ').first;
+
+  factory SharedTrip.fromRide(String token, Ride r) => SharedTrip(
+        token: token,
+        rideId: r.id,
+        riderName: firstName(r.riderName),
+        driverName: firstName(r.driverName),
+        car: r.driverCar ?? '',
+        plate: r.driverPlate ?? '',
+        status: r.status,
+        pickup: r.pickup,
+        dropoff: r.dropoff,
+        driverLat: r.driverLat,
+        driverLng: r.driverLng,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'rideId': rideId,
+        'riderName': riderName,
+        'driverName': driverName,
+        'car': car,
+        'plate': plate,
+        'status': status.name,
+        'pickup': pickup.toMap(),
+        'dropoff': dropoff.toMap(),
+        if (driverLat != null) 'driverLat': driverLat,
+        if (driverLng != null) 'driverLng': driverLng,
+      };
+
+  factory SharedTrip.fromMap(String token, Map<String, dynamic> m) => SharedTrip(
+        token: token,
+        rideId: m['rideId'] as String? ?? '',
+        riderName: m['riderName'] as String? ?? '',
+        driverName: m['driverName'] as String? ?? '',
+        car: m['car'] as String? ?? '',
+        plate: m['plate'] as String? ?? '',
+        status: RideStatusX.parse(m['status'] as String?),
+        pickup: Spot.fromMap(Map<String, dynamic>.from(m['pickup'] as Map)),
+        dropoff: Spot.fromMap(Map<String, dynamic>.from(m['dropoff'] as Map)),
+        driverLat: (m['driverLat'] as num?)?.toDouble(),
+        driverLng: (m['driverLng'] as num?)?.toDouble(),
+      );
+}
+
+/// رمز عشوائي طويل للينك المتابعة، مستحيل يتخمّن.
+String newShareToken([math.Random? rnd]) {
+  const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  final r = rnd ?? math.Random.secure();
+  return List.generate(24, (_) => chars[r.nextInt(chars.length)]).join();
 }

@@ -45,9 +45,20 @@ abstract class Repo {
   Stream<Ride?> watchMyActiveRideAsDriver();
   Stream<List<Ride>> watchOpenRequests(Vehicle vehicle);
   Future<bool> acceptRide(String rideId, AppUser me);
-  Future<void> setRideStatus(String rideId, RideStatus s);
-  Future<void> updateDriverLocation(String rideId, double lat, double lng);
+  /// [shareToken] لو الراكب شارك رحلته، علشان لينك المتابعة يتحدث كمان.
+  Future<void> setRideStatus(String rideId, RideStatus s, {String? shareToken});
+  Future<void> updateDriverLocation(String rideId, double lat, double lng, {String? shareToken});
   Future<void> rateDriver(Ride ride, int stars);
+
+  /// الشات بين الراكب والسواق أثناء الرحلة.
+  Stream<List<ChatMessage>> watchMessages(String rideId);
+  Future<void> sendMessage(String rideId, String text);
+
+  /// لينك متابعة الرحلة: بيرجع الرمز (بيعمله مرة واحدة للرحلة).
+  Future<String> shareRide(Ride ride);
+
+  /// بيانات لينك المتابعة، ومفتوحة لأي حد معاه الرمز.
+  Stream<SharedTrip?> watchShare(String token);
 
   /// رحلات الراكب اللي خلصت أو اتلغت (السجل والإيصالات).
   Stream<List<Ride>> watchMyRides();
@@ -239,19 +250,71 @@ class FirebaseRepo implements Repo {
           'driverPlate': me.plate ?? '',
           'acceptedAt': FieldValue.serverTimestamp(),
         });
+        final token = snap.data()!['shareToken'];
+        if (token is String) {
+          tx.update(_shares.doc(token), {
+            'status': RideStatus.accepted.name,
+            'driverName': SharedTrip.firstName(me.name),
+            'car': me.carModel ?? '',
+            'plate': me.plate ?? '',
+          });
+        }
         return true;
       });
 
+  CollectionReference<Map<String, dynamic>> get _shares => _db.collection('shares');
+
   @override
-  Future<void> setRideStatus(String rideId, RideStatus s) =>
-      _rides.doc(rideId).update({
-        'status': s.name,
-        '${s.name}At': FieldValue.serverTimestamp(),
+  Future<void> setRideStatus(String rideId, RideStatus s, {String? shareToken}) async {
+    final batch = _db.batch();
+    batch.update(_rides.doc(rideId), {
+      'status': s.name,
+      '${s.name}At': FieldValue.serverTimestamp(),
+    });
+    if (shareToken != null) batch.update(_shares.doc(shareToken), {'status': s.name});
+    await batch.commit();
+  }
+
+  @override
+  Future<void> updateDriverLocation(String rideId, double lat, double lng, {String? shareToken}) async {
+    final batch = _db.batch();
+    batch.update(_rides.doc(rideId), {'driverLat': lat, 'driverLng': lng});
+    if (shareToken != null) batch.update(_shares.doc(shareToken), {'driverLat': lat, 'driverLng': lng});
+    await batch.commit();
+  }
+
+  @override
+  Stream<List<ChatMessage>> watchMessages(String rideId) => _rides
+      .doc(rideId)
+      .collection('messages')
+      .orderBy('at')
+      .snapshots()
+      .map((q) => q.docs.map((d) => ChatMessage.fromMap(d.id, d.data())).toList());
+
+  @override
+  Future<void> sendMessage(String rideId, String text) =>
+      _rides.doc(rideId).collection('messages').add({
+        'from': uid,
+        'text': text,
+        'at': FieldValue.serverTimestamp(),
       });
 
   @override
-  Future<void> updateDriverLocation(String rideId, double lat, double lng) =>
-      _rides.doc(rideId).update({'driverLat': lat, 'driverLng': lng});
+  Future<String> shareRide(Ride ride) async {
+    if (ride.shareToken != null) return ride.shareToken!;
+    final token = newShareToken();
+    final batch = _db.batch();
+    batch.set(_shares.doc(token), SharedTrip.fromRide(token, ride).toMap());
+    batch.update(_rides.doc(ride.id), {'shareToken': token});
+    await batch.commit();
+    return token;
+  }
+
+  @override
+  Stream<SharedTrip?> watchShare(String token) => _shares
+      .doc(token)
+      .snapshots()
+      .map((s) => s.exists ? SharedTrip.fromMap(s.id, s.data()!) : null);
 
   /// تقييم الراكب للسواق بعد الرحلة.
   @override

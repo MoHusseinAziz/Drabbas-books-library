@@ -111,6 +111,38 @@ void main() {
     });
   });
 
+  group('لينك المتابعة', () {
+    test('الرمز طويل وعشوائي', () {
+      final a = newShareToken(), b = newShareToken();
+      expect(a.length, 24);
+      expect(a, isNot(b));
+      expect(RegExp(r'^[A-Za-z0-9]+$').hasMatch(a), isTrue);
+    });
+    test('اللينك بيعرض الاسم الأول بس ومن غير أرقام', () {
+      final r = Ride(
+        id: 'r1',
+        riderId: 'u1',
+        riderName: 'محمد علي حسن',
+        riderPhone: '01000000001',
+        driverName: 'أحمد سمير',
+        driverPhone: '01000000002',
+        driverPlate: 'ط ص ر ٤٨٢١',
+        vehicle: Vehicle.economy,
+        pickup: const Spot('أ', 29.83, 31.36),
+        dropoff: const Spot('ب', 29.82, 31.37),
+        price: 24,
+        status: RideStatus.ongoing,
+      );
+      final t = SharedTrip.fromRide('tok', r);
+      expect(t.riderName, 'محمد');
+      expect(t.driverName, 'أحمد');
+      expect(t.toMap().toString(), isNot(contains('0100000000')));
+      final back = SharedTrip.fromMap('tok', t.toMap());
+      expect(back.status, RideStatus.ongoing);
+      expect(back.plate, 'ط ص ر ٤٨٢١');
+    });
+  });
+
   group('رقم الموبايل', () {
     test('صيغ مختلفة لنفس الرقم', () {
       for (final s in ['01012345678', '+201012345678', '00201012345678', '010 1234 5678', '٠١٠١٢٣٤٥٦٧٨']) {

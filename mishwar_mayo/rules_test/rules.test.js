@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, setDoc, getDoc, updateDoc, deleteDoc, increment,
+  doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, increment, writeBatch, serverTimestamp, collection,
 } from 'firebase/firestore';
 
 let env;
@@ -201,4 +201,58 @@ test('الإدارة بس تسجل تحصيل، والسواق يشوف تحصي
   await assertSucceeds(getDoc(doc(db('driver'), 'settlements/s1')));
   await assertFails(getDoc(doc(db('driver2'), 'settlements/s1')));
   await assertFails(updateDoc(doc(db('admin'), 'settlements/s1'), { amount: 5 }));
+});
+
+// ---------- الشات ----------
+const msg = (from, text = 'أنا مستني تحت') => ({ from, text, at: serverTimestamp() });
+test('الراكب والسواق بس يتكلموا أثناء الرحلة', async () => {
+  await seedRide(ride({ status: 'accepted', driverId: 'driver' }));
+  await assertSucceeds(setDoc(doc(db('rider'), 'rides/r1/messages/m1'), msg('rider')));
+  await assertSucceeds(setDoc(doc(db('driver'), 'rides/r1/messages/m2'), msg('driver', 'قدامي 5 دقايق')));
+  await assertSucceeds(getDocs(collection(db('rider'), 'rides/r1/messages')));
+  await assertFails(getDocs(collection(db('driver2'), 'rides/r1/messages')));
+  await assertFails(setDoc(doc(db('driver2'), 'rides/r1/messages/m3'), msg('driver2')));
+});
+test('محدش يبعت باسم حد تاني ولا يعدّل رسالة', async () => {
+  await seedRide(ride({ status: 'ongoing', driverId: 'driver' }));
+  await assertFails(setDoc(doc(db('rider'), 'rides/r1/messages/m1'), msg('driver')));
+  await assertSucceeds(setDoc(doc(db('rider'), 'rides/r1/messages/m1'), msg('rider')));
+  await assertFails(updateDoc(doc(db('rider'), 'rides/r1/messages/m1'), { text: 'تعديل' }));
+});
+test('الشات بيقفل بعد ما الرحلة تخلص', async () => {
+  await seedRide(ride({ status: 'completed', driverId: 'driver' }));
+  await assertFails(setDoc(doc(db('rider'), 'rides/r1/messages/m1'), msg('rider')));
+});
+
+// ---------- لينك المتابعة ----------
+const TOKEN = 'AbCdEfGhJkMnPqRsTuVwXyZ2';
+const share = (over = {}) => ({ rideId: 'r1', riderName: 'راكب', driverName: 'سواق', car: 'فيرنا', plate: '123',
+  status: 'accepted', pickup: spot('أ', 29.83, 31.36), dropoff: spot('ب', 29.82, 31.37), ...over });
+async function riderShares(uid = 'rider', token = TOKEN) {
+  const f = db(uid);
+  const b = writeBatch(f);
+  b.set(doc(f, 'shares/' + token), share());
+  b.update(doc(f, 'rides/r1'), { shareToken: token });
+  return b.commit();
+}
+test('الراكب يشارك رحلته، وأي حد معاه الرمز يقراها من غير تسجيل', async () => {
+  await seedRide(ride({ status: 'accepted', driverId: 'driver' }));
+  await assertSucceeds(riderShares());
+  await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), 'shares/' + TOKEN)));
+  await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'shares')));
+});
+test('محدش يشارك رحلة مش بتاعته', async () => {
+  await seedRide(ride({ status: 'accepted', driverId: 'driver' }));
+  await assertFails(riderShares('driver2'));
+});
+test('السواق يحدّث مكانه في اللينك، وحد غريب لأ', async () => {
+  await seedRide(ride({ status: 'ongoing', driverId: 'driver', shareToken: TOKEN }));
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'shares/' + TOKEN), share({ status: 'ongoing' })));
+  const f = db('driver');
+  const b = writeBatch(f);
+  b.update(doc(f, 'rides/r1'), { driverLat: 29.831, driverLng: 31.365 });
+  b.update(doc(f, 'shares/' + TOKEN), { driverLat: 29.831, driverLng: 31.365 });
+  await assertSucceeds(b.commit());
+  await assertFails(updateDoc(doc(db('driver2'), 'shares/' + TOKEN), { driverLat: 1, driverLng: 1 }));
+  await assertFails(updateDoc(doc(db('driver'), 'shares/' + TOKEN), { status: 'completed' }));
 });
