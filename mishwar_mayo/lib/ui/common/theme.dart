@@ -21,27 +21,152 @@ ThemeData buildTheme(Brightness b) {
     onSurface: dark ? qafIvory : qafInk,
     surfaceContainerHighest: dark ? const Color(0xFF1A1946) : const Color(0xFFEDEDF2),
   );
+  final surface2 = dark ? const Color(0xFF1A1946) : const Color(0xFFEDEDF2);
+  final r14 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: dark ? const Color(0xFF07061F) : qafIvory,
-    fontFamily: 'sans-serif',
+    fontFamily: 'PlexArabic',
+    splashFactory: InkSparkle.splashFactory,
+    appBarTheme: AppBarTheme(
+      backgroundColor: dark ? const Color(0xFF07061F) : qafIvory,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+          fontFamily: 'PlexArabic', fontSize: 22, fontWeight: FontWeight.w700, color: scheme.onSurface),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(52),
-        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        minimumSize: const Size.fromHeight(54),
+        textStyle: const TextStyle(fontFamily: 'PlexArabic', fontSize: 17, fontWeight: FontWeight.w700),
+        shape: r14,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        side: BorderSide(color: surface2, width: 1.5),
+        textStyle: const TextStyle(fontFamily: 'PlexArabic', fontWeight: FontWeight.w600),
+        shape: r14,
       ),
     ),
-    inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+          textStyle: const TextStyle(fontFamily: 'PlexArabic', fontWeight: FontWeight.w600)),
     ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: surface2,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: scheme.primary, width: 2)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: surface2,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+      labelStyle: TextStyle(fontFamily: 'PlexArabic', fontWeight: FontWeight.w600, color: scheme.onSurface),
+    ),
+    cardTheme: CardThemeData(
+      color: scheme.surface,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: qafLime.withValues(alpha: dark ? .25 : .55),
+      labelTextStyle: WidgetStatePropertyAll(
+          TextStyle(fontFamily: 'PlexArabic', fontSize: 12, fontWeight: FontWeight.w600, color: scheme.onSurface)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: qafMidnight,
+      contentTextStyle: const TextStyle(fontFamily: 'PlexArabic', color: qafIvory),
+      shape: r14,
+    ),
+    dividerTheme: DividerThemeData(color: surface2, space: 1),
   );
+}
+
+/// ستايل عنوان كبير للشاشات (زي "رايح فين؟").
+TextStyle displayStyle(BuildContext c, {double size = 28}) => TextStyle(
+    fontFamily: 'PlexArabic', fontSize: size, fontWeight: FontWeight.w700, height: 1.2,
+    color: Theme.of(c).colorScheme.onSurface);
+
+/// صورة الفئة (اقتصادي/مريح/عائلي/موتو).
+Widget vehicleArt(String key, {double width = 76}) =>
+    Image.asset('assets/vehicles/$key.png', width: width, fit: BoxFit.contain);
+
+/// زرار دايري عائم فوق الخريطة.
+class MapButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  const MapButton({super.key, required this.icon, required this.tooltip, required this.onTap});
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Theme.of(context).colorScheme.surface,
+        shape: const CircleBorder(),
+        elevation: 3,
+        shadowColor: Colors.black38,
+        child: IconButton(tooltip: tooltip, icon: Icon(icon), onPressed: onTap),
+      );
+}
+
+/// شريط صغير فوق الدرج.
+class SheetHandle extends StatelessWidget {
+  const SheetHandle({super.key});
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Container(
+          width: 40,
+          height: 4,
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(2)),
+        ),
+      );
+}
+
+/// لوحة عربية مصرية (أزرق "مصر" فوق والأرقام تحت).
+class EgyptPlate extends StatelessWidget {
+  final String text;
+  const EgyptPlate(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: Theme.of(context).colorScheme.onSurface, width: 2),
+          borderRadius: BorderRadius.circular(6),
+          color: Colors.white,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 104,
+            color: const Color(0xFF2B6CB0),
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: const Text('مصر  EGYPT',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: Text(text,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.black, letterSpacing: 1)),
+          ),
+        ]),
+      );
 }
 
 void showMsg(BuildContext context, String msg) {

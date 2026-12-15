@@ -12,76 +12,65 @@ class RiderAccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
+    final s = Theme.of(context).colorScheme;
+    Widget item(IconData icon, String title, {String? sub, Color? color, VoidCallback? onTap}) => ListTile(
+          leading: CircleAvatar(
+              backgroundColor: s.surfaceContainerHighest, child: Icon(icon, color: color ?? s.onSurface, size: 20)),
+          title: Text(title, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+          subtitle: sub == null ? null : Text(sub),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: onTap,
+        );
     return Scaffold(
       appBar: AppBar(title: const Text('حسابي')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Row(children: [
-            CircleAvatar(
-              radius: 30,
-              backgroundColor: qafMidnight,
-              child: Text(me.name.isEmpty ? '؟' : me.name.characters.first,
-                  style: const TextStyle(color: qafLime, fontSize: 24, fontWeight: FontWeight.w700)),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(me.name, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                Text(me.phone, textDirection: TextDirection.ltr),
-              ]),
-            ),
-          ]),
-          const SizedBox(height: 20),
-          Text('رحلاتي', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          StreamBuilder<List<Ride>>(
-            stream: Repo.instance.watchMyRides(),
-            builder: (context, snap) {
-              final rides = snap.data ?? const [];
-              if (rides.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('لسه مفيش رحلات.'),
-                );
-              }
-              return Column(
-                children: rides
-                    .map((r) => ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(r.status == RideStatus.completed ? Icons.receipt_long : Icons.cancel_outlined),
-                          title: Text('${r.pickup.name} ← ${r.dropoff.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text('${_date(r.createdAt)} · ${r.vehicle.label} · ${r.status.riderLabel}'),
-                          trailing: Text('${r.price} ج'),
-                          onTap: () => showReceipt(context, r, me),
-                        ))
-                    .toList(),
-              );
-            },
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(18)),
+            child: Row(children: [
+              CircleAvatar(
+                radius: 32,
+                backgroundColor: qafMidnight,
+                child: Text(me.name.isEmpty ? '؟' : me.name.characters.first,
+                    style: const TextStyle(color: qafLime, fontSize: 26, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(me.name, style: displayStyle(context, size: 22)),
+                  Text(me.phone, textDirection: TextDirection.ltr, style: TextStyle(color: s.onSurfaceVariant)),
+                ]),
+              ),
+            ]),
           ),
-          const Divider(height: 32),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.support_agent),
-            title: const Text('بلّغ عن مشكلة'),
-            onTap: () => reportProblem(context, me),
+          const SizedBox(height: 16),
+          Container(
+            decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(18)),
+            child: Column(children: [
+              item(Icons.home_outlined, 'البيت', sub: me.saved['home']?.name ?? 'لسه متحفظش',
+                  onTap: () => showMsg(context, 'احفظ البيت من الصفحة الرئيسية')),
+              item(Icons.work_outline, 'الشغل', sub: me.saved['work']?.name ?? 'لسه متحفظش',
+                  onTap: () => showMsg(context, 'احفظ الشغل من الصفحة الرئيسية')),
+              item(Icons.support_agent, 'المساعدة والبلاغات', sub: 'بلّغ عن مشكلة أو اسأل',
+                  onTap: () => reportProblem(context, me)),
+              item(Icons.shield_outlined, 'الأمان',
+                  sub: 'زرار الطوارئ ومشاركة الرحلة متاحين أثناء أي رحلة',
+                  onTap: () => showMsg(context, 'أثناء الرحلة: زرار "الأمان" بيبلغ الإدارة ويتصل بالنجدة 122')),
+            ]),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.logout),
-            title: const Text('خروج'),
-            onTap: () {
-              Navigator.of(context).pop();
-              Repo.instance.signOut();
-            },
+          const SizedBox(height: 16),
+          Container(
+            decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(18)),
+            child: Column(children: [
+              item(Icons.logout, 'خروج', onTap: () => Repo.instance.signOut()),
+              item(Icons.delete_forever, 'حذف الحساب',
+                  sub: 'بيمسح بياناتك نهائياً', color: s.error, onTap: () => _confirmDelete(context)),
+            ]),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.delete_forever, color: Theme.of(context).colorScheme.error),
-            title: Text('حذف الحساب', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            subtitle: const Text('بيمسح بياناتك نهائياً'),
-            onTap: () => _confirmDelete(context),
-          ),
+          const SizedBox(height: 16),
+          Center(child: Text('مشوار مايو · نسخة 1.1', style: TextStyle(color: s.onSurfaceVariant, fontSize: 12))),
         ],
       ),
     );
@@ -100,7 +89,6 @@ class RiderAccountScreen extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    Navigator.of(context).pop();
     try {
       await Repo.instance.deleteAccount();
     } catch (_) {
