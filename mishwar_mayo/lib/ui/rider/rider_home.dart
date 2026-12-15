@@ -10,6 +10,7 @@ import '../../data/routing.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
 import 'ride_tracking.dart';
+import 'rider_account.dart';
 
 class RiderHome extends StatefulWidget {
   final AppUser me;
@@ -78,7 +79,7 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
   Spot? _dropoff;
   RouteInfo? _route;
   bool _routing = false;
-  Vehicle _vehicle = Vehicle.car;
+  Vehicle _vehicle = Vehicle.economy;
   bool _busy = false;
 
   List<Spot> get _choices => places.map(Spot.fromPlace).toList();
@@ -147,9 +148,10 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
         vehicle: _vehicle,
         pickup: _pickup,
         dropoff: drop,
-        price: prices.price(_vehicle, r.meters),
+        price: prices.price(_vehicle, r.meters, r.seconds),
         distanceM: r.meters,
         durationS: r.seconds,
+        commission: prices.commission(prices.price(_vehicle, r.meters, r.seconds)),
       );
     } catch (_) {
       if (mounted) showMsg(context, 'الطلب موصلش، اتأكد من النت وجرّب تاني');
@@ -174,11 +176,12 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
           top: MediaQuery.of(context).padding.top + 12,
           start: 12,
           child: _RoundButton(
-            icon: _dropoff == null ? Icons.logout : Icons.arrow_forward,
-            tooltip: _dropoff == null ? 'خروج' : 'رجوع',
+            icon: _dropoff == null ? Icons.menu : Icons.arrow_forward,
+            tooltip: _dropoff == null ? 'حسابي' : 'رجوع',
             onTap: () {
               if (_dropoff == null) {
-                Repo.instance.signOut();
+                Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => RiderAccountScreen(me: widget.me)));
               } else {
                 setState(() {
                   _dropoff = null;
@@ -238,12 +241,23 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
                     if (s != null) _setPickup(s);
                   },
                 ),
-                for (final id in const ['hospital', 'othaim'])
+                for (final key in const ['home', 'work'])
                   _PlaceRow(
-                    icon: Icons.history,
-                    title: placeById(id).name,
-                    subtitle: placeById(id).kind,
-                    onTap: () => _setDropoff(Spot.fromPlace(placeById(id))),
+                    icon: key == 'home' ? Icons.home : Icons.work,
+                    title: key == 'home' ? 'البيت' : 'الشغل',
+                    subtitle: widget.me.saved[key]?.name ?? 'دوس علشان تحفظه',
+                    onTap: () async {
+                      final saved = widget.me.saved[key];
+                      if (saved != null) {
+                        _setDropoff(saved);
+                        return;
+                      }
+                      final s = await pickSpot(
+                          context, key == 'home' ? 'البيت فين؟' : 'الشغل فين؟', _choices);
+                      if (s == null) return;
+                      await Repo.instance.savePlace(key, s);
+                      if (mounted) showMsg(context, 'اتحفظ. المرة الجاية دوسة واحدة توصلك.');
+                    },
                   ),
               ] else if (r == null || _routing) ...[
                 const SizedBox(height: 16),
@@ -262,7 +276,7 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
                 for (final v in Vehicle.values)
                   _VehicleOption(
                     vehicle: v,
-                    price: prices.price(v, r.meters),
+                    price: prices.price(v, r.meters, r.seconds),
                     eta: r.minutes,
                     selected: _vehicle == v,
                     onTap: () => setState(() => _vehicle = v),
@@ -278,12 +292,12 @@ class _RequestRideScreenState extends State<RequestRideScreen> {
                   const SizedBox(width: 10),
                   const Text('كاش', style: TextStyle(fontWeight: FontWeight.w600)),
                   const Spacer(),
-                  Text('السعر حسب المسافة الحقيقية', style: t.bodySmall),
+                  Text('سعر تقديري حسب المسافة والوقت', style: t.bodySmall),
                 ]),
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: _busy ? null : () => _request(prices),
-                  child: Text(_busy ? 'جاري الطلب...' : 'اختار مشوار ${_vehicle.label}'),
+                  child: Text(_busy ? 'جاري الطلب...' : 'اطلب مشوار ${_vehicle.label}'),
                 ),
               ],
             ],
@@ -394,7 +408,7 @@ class _VehicleOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final car = vehicle == Vehicle.car;
+    final car = vehicle.isCar;
     final arrive = TimeOfDay.fromDateTime(DateTime.now().add(Duration(minutes: eta + (car ? 4 : 2))));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -413,7 +427,12 @@ class _VehicleOption extends StatelessWidget {
               width: 64,
               height: 44,
               decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
-              child: Icon(car ? Icons.directions_car_filled : Icons.two_wheeler, size: 30, color: qafMidnight),
+              child: Icon(switch (vehicle) {
+                Vehicle.economy => Icons.directions_car_filled,
+                Vehicle.comfort => Icons.local_taxi,
+                Vehicle.family => Icons.airport_shuttle,
+                Vehicle.moto => Icons.two_wheeler,
+              }, size: 30, color: qafMidnight),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -422,9 +441,9 @@ class _VehicleOption extends StatelessWidget {
                   Text('مشوار ${vehicle.label}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   const SizedBox(width: 6),
                   const Icon(Icons.person, size: 14),
-                  Text(car ? '4' : '1', style: const TextStyle(fontSize: 13)),
+                  Text('${vehicle.seats}', style: const TextStyle(fontSize: 13)),
                 ]),
-                Text('توصل ${arrive.format(context)} · على بعد ${car ? 4 : 2} دقايق',
+                Text('${vehicle.hint} · توصل ${arrive.format(context)}',
                     style: Theme.of(context).textTheme.bodySmall),
                 if (!car)
                   Container(

@@ -38,6 +38,7 @@ abstract class Repo {
     required int price,
     required int distanceM,
     required int durationS,
+    required int commission,
   });
   Stream<Ride?> watchRide(String id);
   Stream<Ride?> watchMyActiveRideAsRider();
@@ -47,11 +48,37 @@ abstract class Repo {
   Future<void> setRideStatus(String rideId, RideStatus s);
   Future<void> updateDriverLocation(String rideId, double lat, double lng);
   Future<void> rateDriver(Ride ride, int stars);
-  Stream<List<Ride>> watchDriverToday();
 
+  /// رحلات الراكب اللي خلصت أو اتلغت (السجل والإيصالات).
+  Stream<List<Ride>> watchMyRides();
+
+  /// الأماكن المحفوظة ('home' / 'work').
+  Future<void> savePlace(String key, Spot spot);
+
+  /// حذف الحساب وبياناته من جوه التطبيق (مطلوب في المتاجر).
+  Future<void> deleteAccount();
+
+  /// رحلات سواق خلصت، وتسوياته (لحساب أرباحه ومديونيته).
+  Stream<List<Ride>> watchDriverCompleted(String driverUid);
+  Stream<List<Settlement>> watchSettlements(String driverUid);
+
+  /// استغاثة أو شكوى.
+  Future<void> createReport({
+    required AppUser me,
+    required ReportType type,
+    String? rideId,
+    required String text,
+    double? lat,
+    double? lng,
+  });
+
+  // الإدارة
   Stream<List<AppUser>> watchDrivers();
   Future<void> setDriverStatus(String driverUid, DriverStatus s);
   Stream<List<Ride>> watchRecentRides();
+  Stream<List<Report>> watchReports();
+  Future<void> closeReport(String id);
+  Future<void> addSettlement(String driverUid, int amount);
 }
 
 /// التشغيل الحقيقي على Firebase (Firestore + تسجيل برقم الموبايل).
@@ -136,6 +163,7 @@ class FirebaseRepo implements Repo {
     required int price,
     required int distanceM,
     required int durationS,
+    required int commission,
   }) async {
     final doc = await _rides.add({
       'riderId': uid,
@@ -147,6 +175,7 @@ class FirebaseRepo implements Repo {
       'price': price,
       'distanceM': distanceM,
       'durationS': durationS,
+      'commission': commission,
       'status': RideStatus.searching.name,
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -236,18 +265,65 @@ class FirebaseRepo implements Repo {
     await batch.commit();
   }
 
-  /// رحلات السواق اللي خلصت النهارده (لحساب الأرباح).
+  CollectionReference<Map<String, dynamic>> get _reports => _db.collection('reports');
+  CollectionReference<Map<String, dynamic>> get _settlements => _db.collection('settlements');
+
+  List<Ride> _ridesOf(QuerySnapshot<Map<String, dynamic>> q) =>
+      q.docs.map((d) => Ride.fromMap(d.id, d.data())).toList();
+
   @override
-  Stream<List<Ride>> watchDriverToday() {
-    final start = DateTime.now();
-    final midnight = DateTime(start.year, start.month, start.day);
-    return _rides
-        .where('driverId', isEqualTo: uid)
-        .where('status', isEqualTo: RideStatus.completed.name)
-        .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(midnight))
-        .snapshots()
-        .map((q) => q.docs.map((d) => Ride.fromMap(d.id, d.data())).toList());
+  Stream<List<Ride>> watchMyRides() => _rides
+      .where('riderId', isEqualTo: uid)
+      .where('status', whereIn: [RideStatus.completed.name, RideStatus.cancelled.name])
+      .orderBy('createdAt', descending: true)
+      .limit(50)
+      .snapshots()
+      .map(_ridesOf);
+
+  @override
+  Future<void> savePlace(String key, Spot spot) =>
+      _users.doc(uid).update({'saved.$key': spot.toMap()});
+
+  @override
+  Future<void> deleteAccount() async {
+    await _users.doc(uid).delete();
+    await auth.currentUser?.delete();
   }
+
+  @override
+  Stream<List<Ride>> watchDriverCompleted(String driverUid) => _rides
+      .where('driverId', isEqualTo: driverUid)
+      .where('status', isEqualTo: RideStatus.completed.name)
+      .snapshots()
+      .map(_ridesOf);
+
+  @override
+  Stream<List<Settlement>> watchSettlements(String driverUid) => _settlements
+      .where('driverId', isEqualTo: driverUid)
+      .snapshots()
+      .map((q) => q.docs.map((d) => Settlement.fromMap(d.id, d.data())).toList());
+
+  @override
+  Future<void> createReport({
+    required AppUser me,
+    required ReportType type,
+    String? rideId,
+    required String text,
+    double? lat,
+    double? lng,
+  }) =>
+      _reports.add({
+        'type': type.name,
+        'byUid': uid,
+        'byName': me.name,
+        'byPhone': me.phone,
+        'rideId': ?rideId,
+        'text': text,
+        'lat': ?lat,
+        'lng': ?lng,
+        'open': true,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
   // ---------- الإدارة ----------
   @override
@@ -269,6 +345,24 @@ class FirebaseRepo implements Repo {
       .limit(50)
       .snapshots()
       .map((q) => q.docs.map((d) => Ride.fromMap(d.id, d.data())).toList());
+
+  @override
+  Stream<List<Report>> watchReports() => _reports
+      .orderBy('createdAt', descending: true)
+      .limit(100)
+      .snapshots()
+      .map((q) => q.docs.map((d) => Report.fromMap(d.id, d.data())).toList());
+
+  @override
+  Future<void> closeReport(String id) => _reports.doc(id).update({'open': false});
+
+  @override
+  Future<void> addSettlement(String driverUid, int amount) => _settlements.add({
+        'driverId': driverUid,
+        'amount': amount,
+        'by': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
   static final _activeStatuses = [
     RideStatus.searching.name,

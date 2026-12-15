@@ -14,6 +14,12 @@ service cloud.firestore {
     function changedOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
+    function categories() { return ['economy', 'comfort', 'family', 'moto']; }
+    function pricing() { return get(/databases/$(db)/documents/settings/pricing).data; }
+    function spotOk(s) {
+      return s.keys().hasOnly(['name', 'lat', 'lng']) && s.name is string && s.name.size() <= 80
+        && s.lat is number && s.lng is number;
+    }
 
     // ---------- الأسعار ----------
     match /settings/pricing {
@@ -32,6 +38,7 @@ service cloud.firestore {
           (request.resource.data.role == 'rider' && !('driver' in request.resource.data))
           || (request.resource.data.role == 'driver'
               && request.resource.data.driver.status == 'pending'
+              && request.resource.data.driver.vehicle in categories()
               && request.resource.data.driver.online == false
               && request.resource.data.driver.ratingSum == 0
               && request.resource.data.driver.ratingCount == 0)
@@ -42,6 +49,11 @@ service cloud.firestore {
         || (signedIn() && request.auth.uid == uid && changedOnly(['driver'])
             && request.resource.data.driver.diff(resource.data.driver).affectedKeys().hasOnly(['online'])
             && (request.resource.data.driver.online == false || resource.data.driver.status == 'approved'))
+        // أي حد يحفظ أماكنه (البيت / الشغل)
+        || (signedIn() && request.auth.uid == uid && changedOnly(['saved'])
+            && request.resource.data.saved.keys().hasOnly(['home', 'work'])
+            && (!('home' in request.resource.data.saved) || spotOk(request.resource.data.saved.home))
+            && (!('work' in request.resource.data.saved) || spotOk(request.resource.data.saved.work)))
         // الراكب يضيف تقييم للسواق بعد رحلة خلصت معاه (نجمة من 1 لـ 5)
         || (signedIn() && resource.data.role == 'driver' && changedOnly(['driver'])
             && request.resource.data.driver.diff(resource.data.driver).affectedKeys().hasOnly(['ratingSum', 'ratingCount'])
@@ -49,7 +61,30 @@ service cloud.firestore {
             && request.resource.data.driver.ratingSum - resource.data.driver.ratingSum >= 1
             && request.resource.data.driver.ratingSum - resource.data.driver.ratingSum <= 5);
 
-      allow delete: if isAdmin();
+      // حذف الحساب من جوه التطبيق (شرط من جوجل بلاي وآبل)
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
+    // ---------- البلاغات (استغاثة / شكوى) ----------
+    match /reports/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.byUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.byUid == request.auth.uid
+        && request.resource.data.type in ['sos', 'complaint']
+        && request.resource.data.open == true
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000;
+      allow update: if isAdmin() && changedOnly(['open']);
+      allow delete: if false;
+    }
+
+    // ---------- تحصيل العمولة من السواقين ----------
+    match /settlements/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.amount is int
+        && request.resource.data.amount > 0 && request.resource.data.amount <= 100000;
+      allow update, delete: if false; // السجل مايتعدلش، أي غلطة تتصلح بتسوية جديدة
     }
 
     // ---------- الرحلات ----------
@@ -59,17 +94,27 @@ service cloud.firestore {
       function isRider() { return signedIn() && ride().riderId == request.auth.uid; }
       function isDriver() { return signedIn() && ride().get('driverId', '') == request.auth.uid; }
 
-      // السعر لازم يطابق جدول الأسعار بالكيلو، والمسافة ماتقلش عن الخط
-      // المستقيم بين النقطتين، علشان محدش يطلب رحلة بسعر من عنده.
+      // السعر لازم يطابق جدول الأسعار (فتح عداد + كيلو + دقيقة)، والمسافة
+      // ماتقلش عن الخط المستقيم بين النقطتين، والوقت معقول للمسافة،
+      // علشان محدش يطلب رحلة بسعر من عنده.
       function priceOk(r) {
-        let f = get(/databases/$(db)/documents/settings/pricing).data[r.vehicle];
-        let raw = math.floor(f.base + f.perKm * r.distanceM / 1000.0 + 0.5);
+        let t = pricing();
+        let f = t[r.vehicle];
+        let raw = math.floor(f.base + f.perKm * r.distanceM / 1000.0 + f.perMin * r.durationS / 60.0 + 0.5);
         let p = raw < f.min ? f.min : (raw > 500 ? 500 : raw);
         let dx = (r.dropoff.lng - r.pickup.lng) * 96500;
         let dy = (r.dropoff.lat - r.pickup.lat) * 111000;
         return r.distanceM is int && r.distanceM >= 0 && r.distanceM <= 30000
           && r.distanceM >= math.sqrt(dx * dx + dy * dy) * 0.95
-          && r.price == p;
+          && r.durationS is int && r.durationS <= 7200 && r.durationS * 30 >= r.distanceM
+          && r.price == p
+          && r.commission == math.floor(p * t.commissionPercent / 100.0 + 0.5);
+      }
+
+      // السواق ياخد طلبات فئته بس ('car' القديمة = اقتصادي)
+      function myCategory() {
+        let v = me().driver.vehicle;
+        return v == 'car' ? 'economy' : v;
       }
 
       allow read: if isAdmin() || isRider() || isDriver()
@@ -78,7 +123,7 @@ service cloud.firestore {
       allow create: if signedIn()
         && next().riderId == request.auth.uid
         && next().status == 'searching'
-        && next().vehicle in ['car', 'moto']
+        && next().vehicle in categories()
         && !('driverId' in next())
         && !('riderRating' in next())
         && priceOk(next());
@@ -91,7 +136,7 @@ service cloud.firestore {
         || (isRider() && ride().status == 'completed' && !('riderRating' in ride())
             && changedOnly(['riderRating']) && next().riderRating >= 1 && next().riderRating <= 5)
         // سواق مقبول ياخد طلب لسه مفتوح
-        || (isApprovedDriver() && ride().status == 'searching'
+        || (isApprovedDriver() && ride().status == 'searching' && ride().vehicle == myCategory()
             && next().status == 'accepted' && next().driverId == request.auth.uid
             && changedOnly(['status', 'driverId', 'driverName', 'driverPhone',
                             'driverCar', 'driverPlate', 'acceptedAt']))

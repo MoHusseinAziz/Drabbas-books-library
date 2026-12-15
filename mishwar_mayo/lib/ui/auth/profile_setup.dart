@@ -16,7 +16,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   final _car = TextEditingController();
   final _plate = TextEditingController();
   bool _isDriver = false;
-  Vehicle _vehicle = Vehicle.car;
+  Vehicle _vehicle = Vehicle.economy;
   bool _busy = false;
 
   Future<void> _save() async {
@@ -70,14 +70,21 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           ),
           if (_isDriver) ...[
             const SizedBox(height: 20),
-            SegmentedButton<Vehicle>(
-              segments: const [
-                ButtonSegment(value: Vehicle.car, label: Text('عربية')),
-                ButtonSegment(value: Vehicle.moto, label: Text('موتوسيكل')),
+            const Text('فئة المركبة'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final v in Vehicle.values)
+                  ChoiceChip(
+                    label: Text(v.label),
+                    selected: _vehicle == v,
+                    onSelected: (_) => setState(() => _vehicle = v),
+                  ),
               ],
-              selected: {_vehicle},
-              onSelectionChanged: (s) => setState(() => _vehicle = s.first),
             ),
+            const SizedBox(height: 4),
+            Text(_vehicle.hint, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 12),
             TextField(
                 controller: _car,

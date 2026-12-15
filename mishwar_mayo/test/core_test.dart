@@ -7,18 +7,23 @@ import 'package:mishwar_mayo/data/routing.dart';
 import 'package:mishwar_mayo/ui/auth/phone_login.dart';
 
 void main() {
-  group('الأسعار بالكيلو', () {
+  group('الأسعار', () {
     const t = PriceTable();
-    test('فتح العداد + الكيلو', () {
-      expect(t.price(Vehicle.car, 2700), 24); // 10 + 5×2.7 = 23.5 ← 24
-      expect(t.price(Vehicle.moto, 2700), 12); // 5 + 2.5×2.7 = 11.75 ← 12
+    test('فتح العداد + الكيلو + الدقيقة', () {
+      // اقتصادي: 10 + 4×2.7 + 0.5×6.67 = 24.13 ← 24
+      expect(t.price(Vehicle.economy, 2700, 400), 24);
+      // موتو: 5 + 2×2.7 + 0.25×6.67 = 12.07 ← 12
+      expect(t.price(Vehicle.moto, 2700, 400), 12);
+      // عائلي أغلى من مريح أغلى من اقتصادي
+      expect(t.price(Vehicle.family, 5000, 600), greaterThan(t.price(Vehicle.comfort, 5000, 600)));
+      expect(t.price(Vehicle.comfort, 5000, 600), greaterThan(t.price(Vehicle.economy, 5000, 600)));
     });
     test('أقل سعر', () {
-      expect(t.price(Vehicle.car, 300), 20);
-      expect(t.price(Vehicle.moto, 0), 10);
+      expect(t.price(Vehicle.economy, 300, 60), 20);
+      expect(t.price(Vehicle.moto, 0, 0), 10);
     });
     test('أقصى سعر', () {
-      expect(t.price(Vehicle.car, 500000), PriceTable.maxFare);
+      expect(t.price(Vehicle.family, 500000, 30000), PriceTable.maxFare);
     });
     test('العمولة', () {
       expect(t.commission(45), 5);
@@ -26,11 +31,29 @@ void main() {
     });
     test('قراءة جدول ناقص أو قديم ترجع للأسعار الافتراضية', () {
       final old = PriceTable.fromMap({'car': [20, 30, 45], 'commissionPercent': 15});
-      expect(old.car.perKm, PriceTable.defaultCar.perKm);
+      expect(old.fare(Vehicle.economy).perKm, PriceTable.defaults[Vehicle.economy]!.perKm);
       expect(old.commissionPercent, 15);
-      final p = PriceTable.fromMap(const PriceTable(car: Fare(12, 6, 25)).toMap());
-      expect(p.car.minimum, 25);
-      expect(p.car.perKm, 6);
+      expect(old.debtLimit, 300);
+      final p = PriceTable.fromMap(const PriceTable(fares: {
+        Vehicle.economy: Fare(12, 6, 1, 25),
+      }).toMap());
+      expect(p.fare(Vehicle.economy).minimum, 25);
+      expect(p.fare(Vehicle.economy).perMin, 1);
+      expect(p.fare(Vehicle.moto).minimum, PriceTable.defaults[Vehicle.moto]!.minimum);
+    });
+    test('المفتاح القديم car بيتقري اقتصادي', () {
+      expect(VehicleX.parse('car'), Vehicle.economy);
+      expect(VehicleX.parse('family'), Vehicle.family);
+    });
+  });
+
+  group('حساب السواق', () {
+    test('المديونية والإيقاف', () {
+      const l = DriverLedger(trips: 10, collected: 300, commission: 30, settled: 10);
+      expect(l.owed, 20);
+      expect(l.net, 270);
+      expect(l.blocked(19), isTrue);
+      expect(l.blocked(20), isFalse);
     });
   });
 

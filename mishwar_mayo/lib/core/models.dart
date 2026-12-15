@@ -75,6 +75,7 @@ class Ride {
   final int price;
   final int distanceM;
   final int durationS;
+  final int commission;
   final RideStatus status;
   final double? driverLat;
   final double? driverLng;
@@ -97,6 +98,7 @@ class Ride {
     required this.price,
     this.distanceM = 0,
     this.durationS = 0,
+    this.commission = 0,
     required this.status,
     this.driverLat,
     this.driverLng,
@@ -114,12 +116,13 @@ class Ride {
         driverPhone: m['driverPhone'] as String?,
         driverCar: m['driverCar'] as String?,
         driverPlate: m['driverPlate'] as String?,
-        vehicle: VehicleX.parse(m['vehicle'] as String? ?? 'car'),
+        vehicle: VehicleX.parse(m['vehicle'] as String? ?? 'economy'),
         pickup: Spot.fromMap(Map<String, dynamic>.from(m['pickup'] as Map)),
         dropoff: Spot.fromMap(Map<String, dynamic>.from(m['dropoff'] as Map)),
         price: (m['price'] as num).toInt(),
         distanceM: (m['distanceM'] as num?)?.toInt() ?? 0,
         durationS: (m['durationS'] as num?)?.toInt() ?? 0,
+        commission: (m['commission'] as num?)?.toInt() ?? 0,
         status: RideStatusX.parse(m['status'] as String?),
         driverLat: (m['driverLat'] as num?)?.toDouble(),
         driverLng: (m['driverLng'] as num?)?.toDouble(),
@@ -145,6 +148,9 @@ class AppUser {
   final int ratingSum;
   final int ratingCount;
 
+  /// أماكن الراكب المحفوظة: 'home' و 'work'.
+  final Map<String, Spot> saved;
+
   const AppUser({
     required this.uid,
     required this.name,
@@ -157,6 +163,7 @@ class AppUser {
     this.online = false,
     this.ratingSum = 0,
     this.ratingCount = 0,
+    this.saved = const {},
   });
 
   double? get rating => ratingCount == 0 ? null : ratingSum / ratingCount;
@@ -181,8 +188,73 @@ class AppUser {
       online: d?['online'] as bool? ?? false,
       ratingSum: (d?['ratingSum'] as num?)?.toInt() ?? 0,
       ratingCount: (d?['ratingCount'] as num?)?.toInt() ?? 0,
+      saved: {
+        if (m['saved'] is Map)
+          for (final e in (m['saved'] as Map).entries)
+            if (e.value is Map) '${e.key}': Spot.fromMap(Map<String, dynamic>.from(e.value as Map)),
+      },
     );
   }
+}
+
+/// بلاغ: استغاثة أثناء رحلة، أو شكوى بعدها.
+enum ReportType { sos, complaint }
+
+class Report {
+  final String id;
+  final ReportType type;
+  final String byUid;
+  final String byName;
+  final String byPhone;
+  final String? rideId;
+  final String text;
+  final double? lat;
+  final double? lng;
+  final bool open;
+  final DateTime? createdAt;
+  const Report({
+    required this.id,
+    required this.type,
+    required this.byUid,
+    required this.byName,
+    required this.byPhone,
+    this.rideId,
+    required this.text,
+    this.lat,
+    this.lng,
+    this.open = true,
+    this.createdAt,
+  });
+
+  factory Report.fromMap(String id, Map<String, dynamic> m) => Report(
+        id: id,
+        type: m['type'] == 'sos' ? ReportType.sos : ReportType.complaint,
+        byUid: m['byUid'] as String? ?? '',
+        byName: m['byName'] as String? ?? '',
+        byPhone: m['byPhone'] as String? ?? '',
+        rideId: m['rideId'] as String?,
+        text: m['text'] as String? ?? '',
+        lat: (m['lat'] as num?)?.toDouble(),
+        lng: (m['lng'] as num?)?.toDouble(),
+        open: m['open'] as bool? ?? true,
+        createdAt: _toDate(m['createdAt']),
+      );
+}
+
+/// مبلغ سدده سواق للإدارة من العمولة.
+class Settlement {
+  final String id;
+  final String driverId;
+  final int amount;
+  final DateTime? createdAt;
+  const Settlement({required this.id, required this.driverId, required this.amount, this.createdAt});
+
+  factory Settlement.fromMap(String id, Map<String, dynamic> m) => Settlement(
+        id: id,
+        driverId: m['driverId'] as String? ?? '',
+        amount: (m['amount'] as num?)?.toInt() ?? 0,
+        createdAt: _toDate(m['createdAt']),
+      );
 }
 
 DateTime? _toDate(dynamic v) {

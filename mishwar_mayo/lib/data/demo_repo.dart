@@ -23,7 +23,7 @@ class DemoRepo implements Repo {
     phone: '01012345678',
     role: Role.driver,
     driverStatus: DriverStatus.approved,
-    vehicle: Vehicle.car,
+    vehicle: Vehicle.economy,
     carModel: 'هيونداي إلنترا فضي',
     plate: 'ط ص ر ٤٨٢١',
     online: true,
@@ -38,20 +38,27 @@ class DemoRepo implements Repo {
   PriceTable _prices = const PriceTable();
   final Map<String, AppUser> _users = {};
   final List<Ride> _rides = [];
+  final List<Report> _reports = [];
+  final List<Settlement> _settlements = [];
   final List<Timer> _timers = [];
   int _seq = 0;
   final _rand = math.Random();
 
   DemoRepo() {
-    _users[riderId] = const AppUser(
-        uid: riderId, name: 'محمد علي', phone: '01000000001', role: Role.rider);
+    _users[riderId] = AppUser(
+      uid: riderId,
+      name: 'محمد علي',
+      phone: '01000000001',
+      role: Role.rider,
+      saved: {'home': Spot.fromPlace(placeById('businessmen'))},
+    );
     _users[driverId] = const AppUser(
       uid: driverId,
       name: 'كريم حسن',
       phone: '01000000002',
       role: Role.driver,
       driverStatus: DriverStatus.approved,
-      vehicle: Vehicle.car,
+      vehicle: Vehicle.economy,
       carModel: 'تويوتا كورولا أبيض',
       plate: 'ق ن م ٣٧٢',
       ratingSum: 470,
@@ -66,7 +73,7 @@ class DemoRepo implements Repo {
       phone: '01000000011',
       role: Role.driver,
       driverStatus: DriverStatus.pending,
-      vehicle: Vehicle.car,
+      vehicle: Vehicle.economy,
       carModel: 'تويوتا كورولا 2015',
       plate: 'س ع د ٥١٢',
     );
@@ -101,10 +108,11 @@ class DemoRepo implements Repo {
       driverPhone: d.phone,
       driverCar: d.carModel,
       driverPlate: d.plate,
-      vehicle: Vehicle.car,
+      vehicle: Vehicle.economy,
       pickup: Spot.fromPlace(placeById(from)),
       dropoff: Spot.fromPlace(placeById(to)),
       price: price,
+      commission: _prices.commission(price),
       status: RideStatus.completed,
       riderRating: 5,
       createdAt: at,
@@ -170,7 +178,8 @@ class DemoRepo implements Repo {
   @override
   String get uid => _uid ?? riderId;
 
-  void _setUser(String id, {bool? online, DriverStatus? status, int? addRating}) {
+  void _setUser(String id,
+      {bool? online, DriverStatus? status, int? addRating, Map<String, Spot>? saved}) {
     final u = _users[id];
     if (u == null) return;
     _users[id] = AppUser(
@@ -185,6 +194,7 @@ class DemoRepo implements Repo {
       online: online ?? u.online,
       ratingSum: u.ratingSum + (addRating ?? 0),
       ratingCount: u.ratingCount + (addRating == null ? 0 : 1),
+      saved: saved ?? u.saved,
     );
     _emit();
   }
@@ -228,6 +238,7 @@ class DemoRepo implements Repo {
     required int price,
     required int distanceM,
     required int durationS,
+    required int commission,
   }) async {
     final id = 'ride-${_seq++}';
     _put(Ride(
@@ -241,6 +252,7 @@ class DemoRepo implements Repo {
       price: price,
       distanceM: distanceM,
       durationS: durationS,
+      commission: commission,
       status: RideStatus.searching,
       createdAt: DateTime.now(),
     ));
@@ -330,12 +342,13 @@ class DemoRepo implements Repo {
         riderId: 'demo-bot-rider',
         riderName: 'سارة أحمد',
         riderPhone: '01000000033',
-        vehicle: me.vehicle ?? Vehicle.car,
+        vehicle: me.vehicle ?? Vehicle.economy,
         pickup: Spot.fromPlace(a),
         dropoff: Spot.fromPlace(b),
-        price: _prices.price(me.vehicle ?? Vehicle.car, route.meters),
+        price: _prices.price(me.vehicle ?? Vehicle.economy, route.meters, route.seconds),
         distanceM: route.meters,
         durationS: route.seconds,
+        commission: _prices.commission(_prices.price(me.vehicle ?? Vehicle.economy, route.meters, route.seconds)),
         status: RideStatus.searching,
         createdAt: DateTime.now(),
       ));
@@ -358,6 +371,7 @@ class DemoRepo implements Repo {
         price: r.price,
         distanceM: r.distanceM,
         durationS: r.durationS,
+        commission: r.commission,
         status: status ?? r.status,
         driverLat: lat ?? r.driverLat,
         driverLng: lng ?? r.driverLng,
@@ -430,16 +444,55 @@ class DemoRepo implements Repo {
   }
 
   @override
-  Stream<List<Ride>> watchDriverToday() => _watch(() {
-        final now = DateTime.now();
-        final midnight = DateTime(now.year, now.month, now.day);
-        return _rides
-            .where((r) =>
-                r.driverId == uid &&
-                r.status == RideStatus.completed &&
-                (r.createdAt ?? now).isAfter(midnight))
-            .toList();
-      });
+  Stream<List<Ride>> watchMyRides() => _watch(() => _rides.reversed
+      .where((r) => r.riderId == uid && !r.status.isActive)
+      .toList());
+
+  @override
+  Future<void> savePlace(String key, Spot spot) async {
+    final u = _users[uid];
+    if (u != null) _setUser(uid, saved: {...u.saved, key: spot});
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    // في العرض بنرجع لشاشة الدخول بس، علشان التجربة تفضل شغالة.
+    await signOut();
+  }
+
+  @override
+  Stream<List<Ride>> watchDriverCompleted(String driverUid) => _watch(() =>
+      _rides.where((r) => r.driverId == driverUid && r.status == RideStatus.completed).toList());
+
+  @override
+  Stream<List<Settlement>> watchSettlements(String driverUid) =>
+      _watch(() => _settlements.where((x) => x.driverId == driverUid).toList());
+
+  @override
+  Future<void> createReport({
+    required AppUser me,
+    required ReportType type,
+    String? rideId,
+    required String text,
+    double? lat,
+    double? lng,
+  }) async {
+    _reports.insert(
+        0,
+        Report(
+          id: 'rep-${_seq++}',
+          type: type,
+          byUid: me.uid,
+          byName: me.name,
+          byPhone: me.phone,
+          rideId: rideId,
+          text: text,
+          lat: lat,
+          lng: lng,
+          createdAt: DateTime.now(),
+        ));
+    _emit();
+  }
 
   // ---------- الإدارة ----------
   @override
@@ -456,4 +509,35 @@ class DemoRepo implements Repo {
         list.sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
         return list;
       });
+
+  @override
+  Stream<List<Report>> watchReports() => _watch(() => [..._reports]);
+
+  @override
+  Future<void> closeReport(String id) async {
+    final i = _reports.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+    final r = _reports[i];
+    _reports[i] = Report(
+      id: r.id,
+      type: r.type,
+      byUid: r.byUid,
+      byName: r.byName,
+      byPhone: r.byPhone,
+      rideId: r.rideId,
+      text: r.text,
+      lat: r.lat,
+      lng: r.lng,
+      open: false,
+      createdAt: r.createdAt,
+    );
+    _emit();
+  }
+
+  @override
+  Future<void> addSettlement(String driverUid, int amount) async {
+    _settlements.add(Settlement(
+        id: 'set-${_seq++}', driverId: driverUid, amount: amount, createdAt: DateTime.now()));
+    _emit();
+  }
 }

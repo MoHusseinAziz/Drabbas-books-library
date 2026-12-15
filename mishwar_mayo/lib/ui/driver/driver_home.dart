@@ -111,15 +111,37 @@ class _DriverDashboardState extends State<_DriverDashboard> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: SwitchListTile(
-              value: me.online,
-              onChanged: (v) => Repo.instance.setOnline(v),
-              title: Text(me.online ? 'متاح لاستقبال الطلبات' : 'مش متاح'),
-              subtitle: Text('${me.carModel ?? ''} · ${me.plate ?? ''}'),
-            ),
+          LedgerBuilder(
+            driverUid: me.uid,
+            builder: (context, prices, ledger, rides) {
+              final blocked = ledger.blocked(prices.debtLimit);
+              if (blocked && me.online) {
+                WidgetsBinding.instance.addPostFrameCallback((_) => Repo.instance.setOnline(false));
+              }
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Card(
+                  child: SwitchListTile(
+                    value: me.online && !blocked,
+                    onChanged: blocked ? null : (v) => Repo.instance.setOnline(v),
+                    title: Text(me.online && !blocked ? 'متاح لاستقبال الطلبات' : 'مش متاح'),
+                    subtitle: Text('${me.vehicle?.label ?? ''} · ${me.carModel ?? ''} · ${me.plate ?? ''}'),
+                  ),
+                ),
+                if (blocked)
+                  Card(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        'عليك ${ledger.owed} جنيه عمولة، وده أكتر من الحد (${prices.debtLimit} جنيه). '
+                        'سدّد للإدارة علشان ترجع تستقبل طلبات.',
+                      ),
+                    ),
+                  ),
+                EarningsCard(prices: prices, ledger: ledger, rides: rides),
+              ]);
+            },
           ),
-          _TodayEarnings(),
           const SizedBox(height: 12),
           if (!me.online)
             const Padding(
@@ -129,7 +151,7 @@ class _DriverDashboardState extends State<_DriverDashboard> {
             )
           else
             StreamBuilder<List<Ride>>(
-              stream: Repo.instance.watchOpenRequests(me.vehicle ?? Vehicle.car),
+              stream: Repo.instance.watchOpenRequests(me.vehicle ?? Vehicle.economy),
               builder: (context, snap) {
                 final list = [...?snap.data];
                 list.sort((a, b) =>
@@ -185,40 +207,94 @@ class _DriverDashboardState extends State<_DriverDashboard> {
   }
 }
 
-class _TodayEarnings extends StatelessWidget {
+/// بيجمع أسعار التطبيق ورحلات السواق وتسوياته ويحسب حسابه.
+class LedgerBuilder extends StatelessWidget {
+  final String driverUid;
+  final Widget Function(BuildContext, PriceTable, DriverLedger, List<Ride>) builder;
+  const LedgerBuilder({super.key, required this.driverUid, required this.builder});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<PriceTable>(
+      stream: Repo.instance.watchPrices(),
+      builder: (context, p) => StreamBuilder<List<Ride>>(
+        stream: Repo.instance.watchDriverCompleted(driverUid),
+        builder: (context, r) => StreamBuilder<List<Settlement>>(
+          stream: Repo.instance.watchSettlements(driverUid),
+          builder: (context, st) {
+            final prices = p.data ?? const PriceTable();
+            final rides = r.data ?? const <Ride>[];
+            return builder(context, prices, ledgerOf(rides, st.data ?? const [], prices), rides);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// حساب السواق من رحلاته الكاش وتسوياته.
+DriverLedger ledgerOf(List<Ride> rides, List<Settlement> settlements, PriceTable prices) {
+  var collected = 0, commission = 0;
+  for (final r in rides) {
+    collected += r.price;
+    commission += r.commission > 0 ? r.commission : prices.commission(r.price);
+  }
+  return DriverLedger(
+    trips: rides.length,
+    collected: collected,
+    commission: commission,
+    settled: settlements.fold(0, (a, x) => a + x.amount),
+  );
+}
+
+/// أرباح السواق: النهارده، الأسبوع، واللي عليه للتطبيق.
+class EarningsCard extends StatelessWidget {
+  final PriceTable prices;
+  final DriverLedger ledger;
+  final List<Ride> rides;
+  const EarningsCard({super.key, required this.prices, required this.ledger, required this.rides});
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return StreamBuilder<PriceTable>(
-      stream: Repo.instance.watchPrices(),
-      builder: (context, pSnap) {
-        final prices = pSnap.data ?? const PriceTable();
-        return StreamBuilder<List<Ride>>(
-          stream: Repo.instance.watchDriverToday(),
-          builder: (context, snap) {
-            final rides = snap.data ?? const [];
-            final total = rides.fold<int>(0, (a, r) => a + r.price);
-            final fee = rides.fold<int>(0, (a, r) => a + prices.commission(r.price));
-            Widget box(String label, String value) => Expanded(
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(label, style: t.labelMedium),
-                        Text(value, style: t.titleLarge),
-                      ]),
-                    ),
-                  ),
-                );
-            return Row(children: [
-              box('رحلات النهارده', '${rides.length}'),
-              box('أرباح النهارده', '${total - fee} ج'),
-              box('عليك للتطبيق', '$fee ج'),
-            ]);
-          },
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final week = today.subtract(const Duration(days: 6));
+    int net(Iterable<Ride> rs) =>
+        rs.fold(0, (a, r) => a + r.price - (r.commission > 0 ? r.commission : prices.commission(r.price)));
+    final todayRides = rides.where((r) => (r.createdAt ?? now).isAfter(today));
+    final weekRides = rides.where((r) => (r.createdAt ?? now).isAfter(week));
+    Widget box(String label, String value, {Color? color}) => Expanded(
+          child: Card(
+            color: color,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: t.labelMedium),
+                Text(value, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
         );
-      },
-    );
+    return Column(children: [
+      Row(children: [
+        box('النهارده (${todayRides.length} رحلة)', '${net(todayRides)} ج'),
+        box('آخر 7 أيام (${weekRides.length})', '${net(weekRides)} ج'),
+      ]),
+      Row(children: [
+        box('عليك للتطبيق', '${ledger.owed} ج',
+            color: ledger.owed > prices.debtLimit * 0.8 ? Theme.of(context).colorScheme.errorContainer : null),
+        box('سدّدت', '${ledger.settled} ج'),
+      ]),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          'العمولة ${prices.commissionPercent}% من كل رحلة كاش. '
+          'لو اللي عليك عدّى ${prices.debtLimit} جنيه هتتوقف عن استقبال الطلبات لحد ما تسدّد.',
+          style: t.bodySmall,
+        ),
+      ),
+    ]);
   }
 }
 

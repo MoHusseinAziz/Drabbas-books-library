@@ -6,6 +6,7 @@ import '../../core/pricing.dart';
 import '../../data/repo.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
+import 'rider_account.dart';
 
 /// شاشة الراكب من أول ما يطلب لحد ما يوصل ويقيّم.
 class RideTrackingScreen extends StatelessWidget {
@@ -105,7 +106,7 @@ class _Panel extends StatelessWidget {
                   style: FilledButton.styleFrom(
                       backgroundColor: Theme.of(context).colorScheme.error,
                       minimumSize: const Size.fromHeight(48)),
-                  onPressed: () => callNumber(context, '122'),
+                  onPressed: () => sendSos(context, ride),
                   icon: const Icon(Icons.sos),
                   label: const Text('طوارئ'),
                 )
@@ -163,7 +164,47 @@ class _RideDoneScreenState extends State<RideDoneScreen> {
         ),
         const SizedBox(height: 12),
         FilledButton(onPressed: _finish, child: const Text('تمام')),
+        TextButton.icon(
+          onPressed: () => reportProblem(context, riderOf(widget.ride), rideId: widget.ride.id),
+          icon: const Icon(Icons.flag_outlined),
+          label: const Text('بلّغ عن مشكلة'),
+        ),
       ]),
     );
   }
+}
+
+
+AppUser riderOf(Ride r) => AppUser(uid: r.riderId, name: r.riderName, phone: r.riderPhone, role: Role.rider);
+
+/// زرار الطوارئ: بيبعت استغاثة للوحة الإدارة بمكان العربية دلوقتي،
+/// وبعدين يتصل بالنجدة 122.
+Future<void> sendSos(BuildContext context, Ride ride) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('استغاثة'),
+      content: const Text('هنبلّغ الإدارة فوراً بمكانك وبيانات الرحلة، وبعدين نتصل بالنجدة 122.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(c).colorScheme.error),
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('استغاثة'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    await Repo.instance.createReport(
+      me: riderOf(ride),
+      type: ReportType.sos,
+      rideId: ride.id,
+      text: 'استغاثة أثناء الرحلة مع ${ride.driverName ?? ''} (لوحة ${ride.driverPlate ?? ''})',
+      lat: ride.driverLat,
+      lng: ride.driverLng,
+    );
+  } catch (_) {/* الاتصال بالنجدة أهم */}
+  if (context.mounted) await callNumber(context, '122');
 }
