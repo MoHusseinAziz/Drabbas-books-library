@@ -55,7 +55,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
         verificationFailed: (e) {
           if (!mounted) return;
           setState(() => _busy = false);
-          showMsg(context, 'الكود موصلش: ${e.message ?? e.code}');
+          showMsg(context, authErrorText(e));
         },
         codeSent: (id, _) {
           if (!mounted) return;
@@ -69,7 +69,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      showMsg(context, 'حصلت مشكلة، جرّب تاني');
+      showMsg(context, authErrorText(e));
     }
   }
 
@@ -87,9 +87,10 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
         await _auth.signInWithCredential(PhoneAuthProvider.credential(
             verificationId: _verificationId!, smsCode: code));
       }
-    } on FirebaseAuthException {
+    } on FirebaseAuthException catch (e) {
       if (!mounted) return;
-      showMsg(context, 'الكود غلط، راجعه وجرّب تاني');
+      showMsg(context,
+          e.code == 'invalid-verification-code' ? 'الكود غلط، راجعه وجرّب تاني' : authErrorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -159,4 +160,25 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
       ),
     );
   }
+}
+
+
+/// رسالة واضحة لكل خطأ من Firebase، ومعاها كود الخطأ علشان نعرف السبب.
+String authErrorText(Object e) {
+  final code = e is FirebaseAuthException ? e.code : '$e';
+  final msg = switch (code) {
+    'invalid-phone-number' => 'الرقم مش صحيح',
+    'too-many-requests' => 'محاولات كتير، استنى شوية وجرّب تاني',
+    'quota-exceeded' => 'وصلنا للحد اليومي للرسايل في Firebase',
+    'billing-not-enabled' => 'Firebase محتاج تفعيل الخطة المدفوعة (Blaze) علشان يبعت SMS',
+    'operation-not-allowed' => 'تسجيل الدخول بالموبايل مش متفعّل في Firebase',
+    'unauthorized-domain' => 'اللينك ده مش متضاف في Authorized domains في Firebase',
+    'captcha-check-failed' || 'invalid-app-credential' || 'missing-app-credential' =>
+      'التحقق "أنا مش روبوت" فشل. حدّث الصفحة وجرّب تاني',
+    'network-request-failed' => 'مفيش نت، اتأكد من الاتصال',
+    'web-context-cancelled' || 'popup-closed-by-user' => 'اتقفل التحقق قبل ما يخلص، جرّب تاني',
+    _ => 'حصلت مشكلة',
+  };
+  final detail = e is FirebaseAuthException ? (e.message ?? '') : '';
+  return '$msg\n(كود: $code${detail.isEmpty ? '' : ' - $detail'})';
 }

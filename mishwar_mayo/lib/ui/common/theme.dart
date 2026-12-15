@@ -47,7 +47,7 @@ ThemeData buildTheme(Brightness b) {
 void showMsg(BuildContext context, String msg) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(msg)));
+    ..showSnackBar(SnackBar(content: Text(msg), duration: Duration(seconds: msg.length > 60 ? 10 : 4)));
 }
 
 Future<void> callNumber(BuildContext context, String phone) async {
