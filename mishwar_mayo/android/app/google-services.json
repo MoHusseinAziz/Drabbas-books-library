@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1073783766428",
+    "project_id": "mishwar-mayo",
+    "storage_bucket": "mishwar-mayo.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1073783766428:android:e783a0d751222e7ca3dc59",
+        "android_client_info": {
+          "package_name": "com.mishwarmayo.mishwar_mayo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD3KnSvnPSuxS5sEzv8jPvdHLWexfp_4lc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
