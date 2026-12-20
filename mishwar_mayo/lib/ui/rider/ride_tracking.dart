@@ -1,6 +1,7 @@
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../core/pricing.dart';
 import '../../data/repo.dart';
@@ -60,7 +61,7 @@ class _StatusPill extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(vehicleIcon(ride.vehicle), size: 18, color: qafLime),
             const SizedBox(width: 6),
-            Text('${ride.vehicle.label} · ${ride.price} ج.م',
+            Text('${ride.vehicle.label} · ${egp(ride.price - ride.discountUsed + ride.feeCarried)}',
                 style: const TextStyle(color: qafIvory, fontWeight: FontWeight.w700)),
           ]),
         ),
@@ -80,21 +81,37 @@ class _Sheet extends StatelessWidget {
   const _Sheet({required this.ride, this.car});
 
   Future<void> _cancel(BuildContext context) async {
+    PriceTable prices = const PriceTable();
+    try {
+      prices = await Repo.instance.watchPrices().first;
+    } catch (_) {}
+    final fee = cancelFeeFor(ride, Actor.rider, prices, DateTime.now());
+    if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('تلغي الطلب؟'),
-        content: ride.status == RideStatus.accepted
-            ? const Text('السواق في الطريق ليك دلوقتي.')
-            : null,
+        title: Text(t('تلغي الطلب؟', 'Cancel this ride?')),
+        content: Text(fee > 0
+            ? t('السواق ${ride.status == RideStatus.arrived ? 'وصل' : 'في الطريق ليك من أكتر من ${PriceTable.freeCancelMinutes} دقيقة'}، '
+                'فهيتحسب عليك $fee ج رسوم إلغاء تتدفع مع مشوارك الجاي.',
+                'Your driver ${ride.status == RideStatus.arrived ? 'has arrived' : 'has been on the way for over ${PriceTable.freeCancelMinutes} minutes'}, '
+                'so an EGP $fee cancellation fee will be added to your next trip.')
+            : ride.status == RideStatus.accepted
+                ? t('الإلغاء ببلاش خلال أول ${PriceTable.freeCancelMinutes} دقيقة من قبول السواق.',
+                    'Cancelling is free within ${PriceTable.freeCancelMinutes} minutes of the driver accepting.')
+                : t('لسه محدش قبل طلبك، الإلغاء ببلاش.', 'No driver yet, cancelling is free.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا، كمّل')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('أيوه، ألغي')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('لا، كمّل', 'No, keep it'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('أيوه، ألغي', 'Yes, cancel'))),
         ],
       ),
     );
     if (ok == true) {
-      await Repo.instance.setRideStatus(ride.id, RideStatus.cancelled, shareToken: ride.shareToken);
+      try {
+        await Repo.instance.cancelRide(ride, by: Actor.rider, fee: fee);
+      } catch (_) {
+        if (context.mounted) showMsg(context, t('الإلغاء موصلش، جرّب تاني', 'Could not cancel, try again'));
+      }
     }
   }
 
@@ -108,12 +125,12 @@ class _Sheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    final first = (ride.driverName ?? 'السواق').split(' ').first;
+    final first = (ride.driverName ?? t('السواق', 'Driver')).split(' ').first;
     final children = <Widget>[const SheetHandle()];
 
     if (ride.status == RideStatus.searching) {
       children.addAll([
-        Text('بندوّر على أقرب سواق...', style: displayStyle(context, size: 22)),
+        Text(t('بندوّر على أقرب سواق...', 'Finding a nearby driver...'), style: displayStyle(context, size: 22)),
         const SizedBox(height: 10),
         ClipRRect(borderRadius: BorderRadius.circular(4), child: const LinearProgressIndicator(minHeight: 5)),
         const SizedBox(height: 14),
@@ -124,7 +141,7 @@ class _Sheet extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: () => shareTrip(context, ride),
               icon: const Icon(Icons.share_location),
-              label: const Text('شارك رحلتك'),
+              label: Text(t('شارك رحلتك', 'Share trip')),
             ),
           ),
           const SizedBox(width: 8),
@@ -132,16 +149,16 @@ class _Sheet extends StatelessWidget {
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(foregroundColor: s.error),
               onPressed: () => _cancel(context),
-              child: const Text('إلغاء الطلب'),
+              child: Text(t('إلغاء الطلب', 'Cancel request')),
             ),
           ),
         ]),
       ]);
     } else {
       final (title, eta) = switch (ride.status) {
-        RideStatus.accepted => ('السواق جاي ليك', _etaTo(ride.pickup)),
-        RideStatus.arrived => ('السواق وصل، انزل له', null),
-        _ => ('في الطريق لـ ${ride.dropoff.name}', _etaTo(ride.dropoff)),
+        RideStatus.accepted => (t('السواق جاي ليك', 'Your driver is on the way'), _etaTo(ride.pickup)),
+        RideStatus.arrived => (t('السواق وصل، انزل له', 'Your driver is here'), null),
+        _ => (t('في الطريق لـ ${ride.dropoff.name}', 'Heading to ${ride.dropoff.name}'), _etaTo(ride.dropoff)),
       };
       children.addAll([
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -151,13 +168,13 @@ class _Sheet extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(color: qafLime, borderRadius: BorderRadius.circular(10)),
-              child: const Text('مستنيك', style: TextStyle(fontWeight: FontWeight.w700, color: qafMidnight)),
+              child: Text(t('مستنيك', 'Waiting'), style: TextStyle(fontWeight: FontWeight.w700, color: qafMidnight)),
             ),
         ]),
         if (ride.status == RideStatus.arrived)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('اتأكد من رقم اللوحة قبل ما تركب.', style: TextStyle(color: s.onSurfaceVariant)),
+            child: Text(t('اتأكد من رقم اللوحة ولون العربية قبل ما تركب.', 'Check the plate and car colour before you get in.'), style: TextStyle(color: s.onSurfaceVariant)),
           ),
         const SizedBox(height: 14),
         Row(children: [
@@ -170,8 +187,17 @@ class _Sheet extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(ride.driverName ?? '', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              Text(ride.driverCar ?? '', style: TextStyle(color: s.onSurfaceVariant)),
+              Row(children: [
+                Flexible(
+                  child: Text(ride.driverName ?? '',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 6),
+                ScoreChip(ride.driverScore?.avg),
+              ]),
+              Text([ride.driverCar ?? '', if ((ride.driverColor ?? '').isNotEmpty) ride.driverColor!].join(' · '),
+                  style: TextStyle(color: s.onSurfaceVariant)),
             ]),
           ),
           EgyptPlate(ride.driverPlate ?? ''),
@@ -180,16 +206,16 @@ class _Sheet extends StatelessWidget {
         Row(children: [
           _Action(
               icon: Icons.chat_bubble_outline,
-              label: 'رسالة',
+              label: t('رسالة', 'Message'),
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => ChatScreen(
                       rideId: ride.id, otherName: first, quickReplies: ChatScreen.riderReplies)))),
-          _Action(icon: Icons.call, label: 'اتصال', onTap: () => callNumber(context, ride.driverPhone ?? '')),
+          _Action(icon: Icons.call, label: t('اتصال', 'Call'), onTap: () => callNumber(context, ride.driverPhone ?? '')),
           _Action(
               icon: ride.shareToken == null ? Icons.share_location : Icons.share,
-              label: 'شارك',
+              label: t('شارك', 'Share'),
               onTap: () => shareTrip(context, ride)),
-          _Action(icon: Icons.shield, label: 'الأمان', danger: true, onTap: () => sendSos(context, ride)),
+          _Action(icon: Icons.shield, label: t('الأمان', 'Safety'), danger: true, onTap: () => sendSos(context, ride)),
         ]),
         const SizedBox(height: 14),
         _TripLine(ride: ride),
@@ -202,13 +228,18 @@ class _Sheet extends StatelessWidget {
             child: const Icon(Icons.payments, size: 14, color: Colors.white),
           ),
           const SizedBox(width: 10),
-          Text('${ride.price} ج.م · كاش', style: const TextStyle(fontWeight: FontWeight.w700)),
+          Flexible(
+            child: Text(
+                '${egp(ride.price - ride.discountUsed + ride.feeCarried)} · ${t('كاش', 'Cash')}'
+                '${ride.discountUsed > 0 ? t(' · خصم ${ride.discountUsed}', ' · ${ride.discountUsed} off') : ''}',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
           const Spacer(),
-          if (ride.status == RideStatus.accepted)
+          if (ride.status == RideStatus.accepted || ride.status == RideStatus.arrived)
             TextButton(
               style: TextButton.styleFrom(foregroundColor: s.error),
               onPressed: () => _cancel(context),
-              child: const Text('إلغاء'),
+              child: Text(t('إلغاء', 'Cancel')),
             ),
         ]),
       ]);
@@ -239,7 +270,7 @@ class _EtaBox extends StatelessWidget {
         decoration: BoxDecoration(color: qafMidnight, borderRadius: BorderRadius.circular(12)),
         child: Column(children: [
           Text('$minutes', style: const TextStyle(color: qafLime, fontSize: 20, fontWeight: FontWeight.w800, height: 1.1)),
-          const Text('دقيقة', style: TextStyle(color: qafIvory, fontSize: 11)),
+          Text(t('دقيقة', 'min'), style: const TextStyle(color: qafIvory, fontSize: 11)),
         ]),
       );
 }
@@ -337,8 +368,10 @@ class _RideDoneScreenState extends State<RideDoneScreen> {
   Widget build(BuildContext context) {
     final r = widget.ride;
     final s = Theme.of(context).colorScheme;
-    final first = (r.driverName ?? 'السواق').split(' ').first;
-    const labels = ['', 'وحشة', 'مش أحسن حاجة', 'كويسة', 'حلوة', 'ممتازة'];
+    final first = (r.driverName ?? t('السواق', 'the driver')).split(' ').first;
+    final labels = isEnglish
+        ? const ['', 'Bad', 'Not great', 'OK', 'Good', 'Excellent']
+        : const ['', 'وحشة', 'مش أحسن حاجة', 'كويسة', 'حلوة', 'ممتازة'];
     return Scaffold(
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(24), children: [
@@ -352,16 +385,19 @@ class _RideDoneScreenState extends State<RideDoneScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          Text('وصلت بالسلامة', textAlign: TextAlign.center, style: displayStyle(context)),
+          Text(t('وصلت بالسلامة', 'You arrived safely'), textAlign: TextAlign.center, style: displayStyle(context)),
           const SizedBox(height: 6),
-          Text('${r.price} ج.م',
+          Text(egp(r.toPay),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 44, fontWeight: FontWeight.w800, color: s.primary)),
-          Text('ادفع كاش لـ $first', textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
+          Text(t('ادفع كاش لـ $first', 'Pay $first in cash'),
+              textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          FareBreakdown(ride: r),
           const SizedBox(height: 18),
           _TripLine(ride: r),
           const SizedBox(height: 28),
-          Text('رحلتك مع $first كانت عاملة إزاي؟',
+          Text(t('رحلتك مع $first كانت عاملة إزاي؟', 'How was your trip with $first?'),
               textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           Row(
@@ -383,11 +419,11 @@ class _RideDoneScreenState extends State<RideDoneScreen> {
             child: Text(labels[_stars], textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
           ),
           const SizedBox(height: 18),
-          FilledButton(onPressed: _busy ? null : _finish, child: Text(_stars == 0 ? 'تم' : 'ابعت التقييم')),
+          FilledButton(onPressed: _busy ? null : _finish, child: Text(_stars == 0 ? t('تم', 'Done') : t('ابعت التقييم', 'Submit rating'))),
           TextButton.icon(
             onPressed: () => reportProblem(context, riderOf(r), rideId: r.id),
             icon: const Icon(Icons.flag_outlined),
-            label: const Text('بلّغ عن مشكلة في الرحلة'),
+            label: Text(t('بلّغ عن مشكلة في الرحلة', 'Report a problem with this trip')),
           ),
         ]),
       ),
@@ -404,15 +440,16 @@ Future<void> sendSos(BuildContext context, Ride ride) async {
     context: context,
     builder: (c) => AlertDialog(
       icon: Icon(Icons.shield, color: Theme.of(c).colorScheme.error, size: 36),
-      title: const Text('استغاثة'),
-      content: const Text('هنبلّغ الإدارة فوراً بمكانك وبيانات الرحلة، وبعدين نتصل بالنجدة 122.'),
+      title: Text(t('استغاثة', 'Emergency')),
+      content: Text(t('هنبلّغ الإدارة فوراً بمكانك وبيانات الرحلة، وبعدين نتصل بالنجدة 122.',
+          'We will alert the team right away with your location and trip details, then call the police on 122.')),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('إلغاء', 'Cancel'))),
         FilledButton(
           style: FilledButton.styleFrom(
               backgroundColor: Theme.of(c).colorScheme.error, minimumSize: const Size(120, 44)),
           onPressed: () => Navigator.pop(c, true),
-          child: const Text('استغاثة'),
+          child: Text(t('استغاثة', 'SOS')),
         ),
       ],
     ),
@@ -429,4 +466,45 @@ Future<void> sendSos(BuildContext context, Ride ride) async {
     );
   } catch (_) {/* الاتصال بالنجدة أهم */}
   if (context.mounted) await callNumber(context, '122');
+}
+
+/// تفاصيل الحساب: الأجرة التقديرية والنهائية والخصم والرسوم.
+class FareBreakdown extends StatelessWidget {
+  final Ride ride;
+  const FareBreakdown({super.key, required this.ride});
+  @override
+  Widget build(BuildContext context) {
+    final r = ride;
+    final s = Theme.of(context).colorScheme;
+    Widget row(String a, String b, {bool bold = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Expanded(child: Text(a, style: TextStyle(color: bold ? s.onSurface : s.onSurfaceVariant))),
+            Text(b, style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+      child: Column(children: [
+        if (r.status == RideStatus.cancelled) ...[
+          row(t('رسوم الإلغاء', 'Cancellation fee'), egp(r.cancelFee), bold: true),
+        ] else ...[
+          if (r.finalPrice != null && r.finalPrice != r.price) row(t('السعر التقديري', 'Estimate'), egp(r.price)),
+          row(
+              r.finalPrice == null ? t('الأجرة', 'Fare') : t('الأجرة الفعلية', 'Actual fare'),
+              egp(r.charged)),
+          if (r.finalDistanceM != null)
+            row(t('المسافة والوقت', 'Distance & time'),
+                '${(r.finalDistanceM! / 1000).toStringAsFixed(1)} ${t('كم', 'km')} · ${((r.finalDurationS ?? 0) / 60).ceil()} ${t('دقيقة', 'min')}'),
+          if (r.discountUsed > 0)
+            row(r.promo?.kind == 'coupon' ? t('خصم الكوبون ${r.promo!.code}', 'Coupon ${r.promo!.code}') : t('خصم الدعوة', 'Invite reward'),
+                '− ${egp(r.discountUsed)}'),
+          if (r.feeCarried > 0) row(t('رسوم إلغاء سابقة', 'Earlier cancellation fee'), '+ ${egp(r.feeCarried)}'),
+          const Divider(height: 12),
+          row(t('المطلوب كاش', 'Cash to pay'), egp(r.toPay), bold: true),
+        ],
+      ]),
+    );
+  }
 }

@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/i18n.dart';
 
 // ألوان ثيم قاف (qafed.com)
 const qafMidnight = Color(0xFF040345); // الأساسي: كحلي غامق
@@ -177,7 +180,7 @@ void showMsg(BuildContext context, String msg) {
 
 Future<void> callNumber(BuildContext context, String phone) async {
   final ok = await launchUrl(Uri(scheme: 'tel', path: phone));
-  if (!ok && context.mounted) showMsg(context, 'الرقم: $phone');
+  if (!ok && context.mounted) showMsg(context, t('الرقم: $phone', 'Number: $phone'));
 }
 
 /// فتح جوجل ماب على نقطة معينة (للسواق).
@@ -229,4 +232,105 @@ class MessageScreen extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+/// تغيير لغة التطبيق وحفظها على الجهاز.
+Future<void> setAppLang(String lang) async {
+  appLang.value = lang;
+  try {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('lang', lang);
+  } catch (_) {}
+}
+
+/// اللغة المحفوظة على الجهاز (أو من اللينك ?lang=en).
+Future<void> loadAppLang() async {
+  final q = Uri.base.queryParameters['lang'];
+  if (q == 'en' || q == 'ar') {
+    appLang.value = q!;
+    return;
+  }
+  try {
+    final p = await SharedPreferences.getInstance();
+    final l = p.getString('lang');
+    if (l == 'en' || l == 'ar') appLang.value = l!;
+  } catch (_) {}
+}
+
+/// زرار صغير للتبديل بين العربي والإنجليزي.
+class LangButton extends StatelessWidget {
+  final Color? color;
+  const LangButton({super.key, this.color});
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: color),
+        onPressed: () => setAppLang(isEnglish ? 'ar' : 'en'),
+        icon: const Icon(Icons.translate, size: 18),
+        label: Text(isEnglish ? 'عربي' : 'English'),
+      );
+}
+
+const _weekAr = ['الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت', 'الحد'];
+const _weekEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/// "النهارده" / "بكرة" / "الخميس 18/12".
+String fmtDay(DateTime d) {
+  final now = DateTime.now();
+  final day = DateTime(d.year, d.month, d.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final diff = day.difference(today).inDays;
+  if (diff == 0) return t('النهارده', 'Today');
+  if (diff == 1) return t('بكرة', 'Tomorrow');
+  if (diff == -1) return t('امبارح', 'Yesterday');
+  final w = d.weekday - 1;
+  return isEnglish ? '${_weekEn[w]} ${d.day}/${d.month}' : '${_weekAr[w]} ${d.day}/${d.month}';
+}
+
+/// "9:30 ص" / "9:30 AM".
+String fmtTime(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final m = d.minute.toString().padLeft(2, '0');
+  final am = d.hour < 12;
+  return isEnglish ? '$h:$m ${am ? 'AM' : 'PM'}' : '$h:$m ${am ? 'ص' : 'م'}';
+}
+
+String fmtDayTime(DateTime d) => '${fmtDay(d)}، ${fmtTime(d)}'.replaceAll('،', isEnglish ? ',' : '،');
+
+/// نجوم التقييم مع الرقم (أو "جديد").
+class ScoreChip extends StatelessWidget {
+  final double? avg;
+  const ScoreChip(this.avg, {super.key});
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.star_rounded, size: 16, color: Color(0xFFF5B301)),
+        const SizedBox(width: 2),
+        Text(avg == null ? t('جديد', 'New') : avg!.toStringAsFixed(1),
+            style: const TextStyle(fontWeight: FontWeight.w700)),
+      ]);
+}
+
+/// نسخة التطبيق المعروضة.
+const kAppVersion = '1.2';
+
+/// موقع التطبيق: الصفحة التعريفية وسياسة الخصوصية والشروط وحذف الحساب.
+const kSiteUrl = 'https://mohusseinaziz.github.io/Drabbas-books-library/site/';
+String sitePage(String page) => '$kSiteUrl$page${isEnglish ? '?lang=en' : ''}';
+
+Future<void> openSite(String page) =>
+    launchUrl(Uri.parse(sitePage(page)), mode: LaunchMode.externalApplication);
+
+/// صف الخصوصية والشروط تحت أي شاشة حساب.
+class LegalLinks extends StatelessWidget {
+  const LegalLinks({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final style = TextStyle(color: s.onSurfaceVariant, fontSize: 12.5, decoration: TextDecoration.underline);
+    return Wrap(alignment: WrapAlignment.center, spacing: 14, children: [
+      InkWell(onTap: () => openSite('privacy.html'), child: Text(t('سياسة الخصوصية', 'Privacy policy'), style: style)),
+      InkWell(onTap: () => openSite('terms.html'), child: Text(t('الشروط', 'Terms'), style: style)),
+      InkWell(onTap: () => openSite('index.html'), child: Text(t('عن مشوار مايو', 'About'), style: style)),
+    ]);
+  }
 }

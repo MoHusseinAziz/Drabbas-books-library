@@ -1,15 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../core/pricing.dart';
 import '../../core/zones.dart';
 import '../../data/location.dart';
+import '../../data/reminders.dart';
 import '../../data/repo.dart';
 import '../../data/routing.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
+import '../track/track_screen.dart' show kWebAppUrl, shareText;
 import 'ride_tracking.dart';
 import 'rider_account.dart';
 
@@ -50,7 +55,7 @@ class _RiderHomeState extends State<RiderHome> {
               }
               if (r.status == RideStatus.cancelled) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) showMsg(context, 'الرحلة اتلغت');
+                  if (mounted) showMsg(context, t('الرحلة اتلغت', 'The trip was cancelled'));
                 });
               }
               _lastRideId = null;
@@ -76,11 +81,39 @@ class _RiderShellState extends State<RiderShell> {
   int _tab = 0;
   Spot _pickup = Spot.fromPlace(places.first);
   bool _locating = false;
+  StreamSubscription<PriceTable>? _pricesSub;
+  StreamSubscription<List<Ride>>? _upcomingSub;
+  Timer? _tick;
+  List<Ride> _upcoming = const [];
 
   @override
   void initState() {
     super.initState();
     if (!Repo.instance.isDemo) _locate(silent: true);
+    // نطاق الخدمة من إعدادات الإدارة
+    _pricesSub = Repo.instance.watchPrices().listen((p) => serviceArea = p.area);
+    _upcomingSub = Repo.instance.watchMyUpcoming().listen((l) {
+      _upcoming = l;
+      Reminders.sync(l, asDriver: false);
+      _activateDue();
+    });
+    // كل دقيقة: الحجز اللي ميعاده قرّب ومحدش أكّده يتحول لطلب عادي
+    _tick = Timer.periodic(const Duration(minutes: 1), (_) => _activateDue());
+  }
+
+  void _activateDue() {
+    final now = DateTime.now();
+    for (final r in _upcoming) {
+      if (scheduledDue(r, now)) Repo.instance.activateScheduled(r).catchError((_) {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _pricesSub?.cancel();
+    _upcomingSub?.cancel();
+    _tick?.cancel();
+    super.dispose();
   }
 
   Future<void> _locate({bool silent = false}) async {
@@ -89,18 +122,18 @@ class _RiderShellState extends State<RiderShell> {
     if (!mounted) return;
     setState(() => _locating = false);
     if (pos == null) {
-      if (!silent) showMsg(context, 'مقدرناش نحدد مكانك. اتأكد إن الموقع (GPS) شغال.');
+      if (!silent) showMsg(context, t('مقدرناش نحدد مكانك. اتأكد إن الموقع (GPS) شغال.', "We couldn't find your location. Make sure GPS is on."));
       return;
     }
     if (!insideServiceArea(pos.latitude, pos.longitude)) {
-      if (!silent) showMsg(context, 'انت بره منطقة الخدمة (15 مايو). اختار نقطة الركوب من القايمة.');
+      if (!silent) showMsg(context, t('انت بره منطقة الخدمة (15 مايو). اختار نقطة الركوب من القايمة.', 'You are outside the service area (15th of May). Pick your pickup from the list.'));
       return;
     }
-    setState(() => _pickup = Spot('موقعي الحالي', pos.latitude, pos.longitude));
+    setState(() => _pickup = Spot(t('موقعي الحالي', 'My location'), pos.latitude, pos.longitude));
   }
 
   /// يفتح "خطة المشوار"، وبعدها شاشة اختيار الفئة والسعر.
-  Future<void> _plan({Spot? to, Vehicle vehicle = Vehicle.economy, bool editPickup = false}) async {
+  Future<void> _plan({Spot? to, Vehicle vehicle = Vehicle.economy, bool editPickup = false, DateTime? at}) async {
     var pickup = _pickup;
     var dropoff = to;
     if (dropoff == null || editPickup) {
@@ -112,7 +145,8 @@ class _RiderShellState extends State<RiderShell> {
     }
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => ChooseRideScreen(me: widget.me, pickup: pickup, dropoff: dropoff!, vehicle: vehicle)));
+        builder: (_) =>
+            ChooseRideScreen(me: widget.me, pickup: pickup, dropoff: dropoff!, vehicle: vehicle, scheduledAt: at)));
   }
 
   @override
@@ -133,11 +167,15 @@ class _RiderShellState extends State<RiderShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
+        destinations: [
           NavigationDestination(
-              icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'رحلاتي'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'حسابي'),
+              icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: t('الرئيسية', 'Home')),
+          NavigationDestination(
+              icon: const Icon(Icons.receipt_long_outlined),
+              selectedIcon: const Icon(Icons.receipt_long),
+              label: t('رحلاتي', 'Trips')),
+          NavigationDestination(
+              icon: const Icon(Icons.person_outline), selectedIcon: const Icon(Icons.person), label: t('حسابي', 'Account')),
         ],
       ),
     );
@@ -150,7 +188,7 @@ class _HomeTab extends StatelessWidget {
   final Spot pickup;
   final bool locating;
   final VoidCallback onLocate;
-  final Future<void> Function({Spot? to, Vehicle vehicle, bool editPickup}) onPlan;
+  final Future<void> Function({Spot? to, Vehicle vehicle, bool editPickup, DateTime? at}) onPlan;
   const _HomeTab(
       {required this.me, required this.pickup, required this.locating, required this.onLocate, required this.onPlan});
 
@@ -161,11 +199,11 @@ class _HomeTab extends StatelessWidget {
     return SafeArea(
       child: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 24), children: [
         Row(children: [
-          Text('مشوار', style: displayStyle(context, size: 30).copyWith(color: s.primary)),
+          Text(t('مشوار', 'Mishwar'), style: displayStyle(context, size: 30).copyWith(color: s.primary)),
           const SizedBox(width: 6),
           const CircleAvatar(radius: 5, backgroundColor: qafLime),
           const Spacer(),
-          Text('أهلاً $first', style: TextStyle(color: s.onSurfaceVariant, fontWeight: FontWeight.w600)),
+          Text(t('أهلاً $first', 'Hi $first'), style: TextStyle(color: s.onSurfaceVariant, fontWeight: FontWeight.w600)),
         ]),
         const SizedBox(height: 18),
         // "رايح فين؟"
@@ -182,16 +220,28 @@ class _HomeTab extends StatelessWidget {
               child: Row(children: [
                 const Icon(Icons.search, size: 26),
                 const SizedBox(width: 12),
-                const Expanded(
-                    child: Text('رايح فين؟', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                  decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(999)),
-                  child: const Row(children: [
-                    Icon(Icons.schedule, size: 16),
-                    SizedBox(width: 6),
-                    Text('دلوقتي', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ]),
+                Expanded(
+                    child: Text(t('رايح فين؟', 'Where to?'),
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+                // حجز لميعاد بعدين
+                Material(
+                  color: s.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () async {
+                      final at = await pickScheduleTime(context);
+                      if (at != null) await onPlan(at: at);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      child: Row(children: [
+                        const Icon(Icons.event, size: 16),
+                        const SizedBox(width: 6),
+                        Text(t('احجز', 'Later'), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ]),
+                    ),
+                  ),
                 ),
               ]),
             ),
@@ -209,7 +259,7 @@ class _HomeTab extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text.rich(TextSpan(children: [
-                  TextSpan(text: 'هتركب من: ', style: TextStyle(color: s.onSurfaceVariant)),
+                  TextSpan(text: t('هتركب من: ', 'Pickup: '), style: TextStyle(color: s.onSurfaceVariant)),
                   TextSpan(text: pickup.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                 ]), maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
@@ -217,16 +267,26 @@ class _HomeTab extends StatelessWidget {
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'حدد مكاني',
+                      tooltip: t('حدد مكاني', 'Locate me'),
                       onPressed: onLocate,
                       icon: const Icon(Icons.gps_fixed, size: 20)),
             ]),
           ),
         ),
+        if (me.owedFee > 0) ...[
+          const SizedBox(height: 8),
+          _Banner(
+            icon: Icons.info_outline,
+            text: t('عليك ${me.owedFee} ج رسوم إلغاء، هتتضاف على مشوارك الجاي.',
+                'You owe EGP ${me.owedFee} in cancellation fees, added to your next trip.'),
+          ),
+        ],
+        // الرحلات المحجوزة لمواعيد جاية
+        _UpcomingList(),
         // البيت / الشغل / آخر الأماكن
         _SavedAndRecent(me: me, onPick: (s) => onPlan(to: s)),
         const SizedBox(height: 22),
-        Text('اقتراحات', style: displayStyle(context, size: 20)),
+        Text(t('اقتراحات', 'Suggestions'), style: displayStyle(context, size: 20)),
         const SizedBox(height: 12),
         Row(children: [
           for (final v in Vehicle.values)
@@ -248,12 +308,13 @@ class _HomeTab extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Row(children: [
-                const Expanded(
+                Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('الموتو أسرع في الزحمة',
-                        style: TextStyle(color: qafLime, fontSize: 20, fontWeight: FontWeight.w800)),
-                    SizedBox(height: 4),
-                    Text('فرد واحد وبأرخص سعر ›', style: TextStyle(color: qafIvory)),
+                    Text(t('الموتو أسرع في الزحمة', 'Moto is faster in traffic'),
+                        style: const TextStyle(color: qafLime, fontSize: 20, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
+                    Text(t('فرد واحد وبأرخص سعر ›', 'One rider, lowest price ›'),
+                        style: const TextStyle(color: qafIvory)),
                   ]),
                 ),
                 vehicleArt('moto', width: 96),
@@ -262,15 +323,19 @@ class _HomeTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
+        _InviteCard(me: me),
+        const SizedBox(height: 18),
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(16)),
           child: Row(children: [
             Icon(Icons.verified_user_outlined, color: s.primary),
             const SizedBox(width: 12),
-            const Expanded(
-              child: Text('كل السواقين متراجعين من الإدارة، ورحلتك تقدر تشاركها مع أهلك بلينك.',
-                  style: TextStyle(fontSize: 13.5)),
+            Expanded(
+              child: Text(
+                  t('كل السواقين متراجعين من الإدارة، ورحلتك تقدر تشاركها مع أهلك بلينك.',
+                      'Every driver is reviewed by our team, and you can share your trip with family by link.'),
+                  style: const TextStyle(fontSize: 13.5)),
             ),
           ]),
         ),
@@ -287,10 +352,12 @@ class _SavedAndRecent extends StatelessWidget {
   Future<void> _save(BuildContext context, String key) async {
     final r = await Navigator.of(context).push<(Spot, Spot)>(MaterialPageRoute(
         builder: (_) => PlanTripScreen(
-            me: me, pickup: Spot.fromPlace(places.first), title: key == 'home' ? 'البيت فين؟' : 'الشغل فين؟')));
+            me: me,
+            pickup: Spot.fromPlace(places.first),
+            title: key == 'home' ? t('البيت فين؟', 'Where is home?') : t('الشغل فين؟', 'Where is work?'))));
     if (r == null) return;
     await Repo.instance.savePlace(key, r.$2);
-    if (context.mounted) showMsg(context, 'اتحفظ. المرة الجاية دوسة واحدة توصلك.');
+    if (context.mounted) showMsg(context, t('اتحفظ. المرة الجاية دوسة واحدة توصلك.', 'Saved. Next time it is one tap away.'));
   }
 
   @override
@@ -317,11 +384,11 @@ class _SavedAndRecent extends StatelessWidget {
           for (final key in const ['home', 'work'])
             row(
               key == 'home' ? Icons.home : Icons.work,
-              key == 'home' ? 'البيت' : 'الشغل',
-              me.saved[key]?.name ?? 'دوس علشان تحفظه',
+              key == 'home' ? t('البيت', 'Home') : t('الشغل', 'Work'),
+              me.saved[key]?.name ?? t('دوس علشان تحفظه', 'Tap to save it'),
               () => me.saved[key] != null ? onPick(me.saved[key]!) : _save(context, key),
             ),
-          for (final p in recent) row(Icons.history, p.name, 'رحت هنا قبل كده', () => onPick(p)),
+          for (final p in recent) row(Icons.history, p.name, t('رحت هنا قبل كده', 'You went here before'), () => onPick(p)),
         ]);
       },
     );
@@ -362,7 +429,7 @@ class _ActivityTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('رحلاتي')),
+      appBar: AppBar(title: Text(t('رحلاتي', 'Trips'))),
       body: StreamBuilder<List<Ride>>(
         stream: Repo.instance.watchMyRides(),
         builder: (context, snap) {
@@ -372,8 +439,10 @@ class _ActivityTab extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 vehicleArt('economy', width: 140),
                 const SizedBox(height: 12),
-                const Text('لسه مفيش رحلات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                Text('أول مشوار هيظهر هنا بإيصاله.', style: TextStyle(color: s.onSurfaceVariant)),
+                Text(t('لسه مفيش رحلات', 'No trips yet'),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                Text(t('أول مشوار هيظهر هنا بإيصاله.', 'Your first trip will show here with its receipt.'),
+                    style: TextStyle(color: s.onSurfaceVariant)),
               ]),
             );
           }
@@ -408,13 +477,18 @@ class _ActivityTab extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                          Text(d == null ? '' : '${d.day}/${d.month} · ${TimeOfDay.fromDateTime(d).format(context)}',
+                          Text(d == null ? '' : '${fmtDay(d)} · ${fmtTime(d)}',
                               style: TextStyle(color: s.onSurfaceVariant, fontSize: 13)),
-                          Text(done ? '${r.vehicle.label} · مع ${(r.driverName ?? '').split(' ').first}' : 'اتلغت',
+                          Text(
+                              done
+                                  ? '${r.vehicle.label} · ${t('مع', 'with')} ${(r.driverName ?? '').split(' ').first}'
+                                  : (r.cancelFee > 0
+                                      ? t('اتلغت · رسوم ${r.cancelFee} ج', 'Cancelled · EGP ${r.cancelFee} fee')
+                                      : t('اتلغت', 'Cancelled')),
                               style: TextStyle(color: done ? s.onSurfaceVariant : s.error, fontSize: 13)),
                         ]),
                       ),
-                      Text(done ? '${r.price} ج' : '—', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                      Text(done ? egp(r.toPay) : '—', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                     ]),
                   ),
                 ),
@@ -433,9 +507,9 @@ class PlanTripScreen extends StatefulWidget {
   final AppUser me;
   final Spot pickup;
   final bool editPickup;
-  final String title;
+  final String? title;
   const PlanTripScreen(
-      {super.key, required this.me, required this.pickup, this.editPickup = false, this.title = 'خطة مشوارك'});
+      {super.key, required this.me, required this.pickup, this.editPickup = false, this.title});
   @override
   State<PlanTripScreen> createState() => _PlanTripScreenState();
 }
@@ -499,15 +573,16 @@ class _PlanTripScreenState extends State<PlanTripScreen> {
     final pos = await LocationService.current();
     if (!mounted) return;
     if (pos == null || !insideServiceArea(pos.latitude, pos.longitude)) {
-      showMsg(context, pos == null ? 'مقدرناش نحدد مكانك' : 'انت بره منطقة الخدمة (15 مايو)');
+      showMsg(context,
+          pos == null ? t('مقدرناش نحدد مكانك', "We couldn't find your location") : t('انت بره منطقة الخدمة (15 مايو)', 'You are outside the service area'));
       return;
     }
-    _choose(Spot('موقعي الحالي', pos.latitude, pos.longitude));
+    _choose(Spot(t('موقعي الحالي', 'My location'), pos.latitude, pos.longitude));
   }
 
   Future<void> _pickOnMap() async {
     final s = await Navigator.of(context).push<Spot>(MaterialPageRoute(
-        builder: (_) => MapPickScreen(title: _editingFrom ? 'حدد مكان الركوب' : 'حدد وجهتك')));
+        builder: (_) => MapPickScreen(title: _editingFrom ? t('حدد مكان الركوب', 'Set pickup point') : t('حدد وجهتك', 'Set destination'))));
     if (s != null) _choose(s);
   }
 
@@ -516,14 +591,20 @@ class _PlanTripScreenState extends State<PlanTripScreen> {
     final s = Theme.of(context).colorScheme;
     final q = _norm(_q);
     bool match(Place p) => q.isEmpty || _norm(p.name).contains(q) || _norm(p.kind).contains(q);
+    bool match2(Place p) => match(p) || _norm(p.nameAr).contains(q) || p.nameEn.toLowerCase().contains(q.toLowerCase());
     final groups = <(String, List<Place>)>[
-      ('ميادين', places.where((p) => p.kind == 'ميدان' && match(p)).toList()),
-      ('أحياء ومجاورات', places.where((p) => p.kind.startsWith('حي') && match(p)).toList()),
-      ('خدمات', places.where((p) => const ['مستشفى', 'مصالح حكومية', 'سوق', 'سوبر ماركت'].contains(p.kind) && match(p)).toList()),
+      (t('ميادين', 'Squares'), places.where((p) => p.kindAr == 'ميدان' && match2(p)).toList()),
+      (t('أحياء ومجاورات', 'Districts'), places.where((p) => p.kindAr.startsWith('حي') && match2(p)).toList()),
+      (
+        t('خدمات', 'Services'),
+        places
+            .where((p) => const ['مستشفى', 'مصالح حكومية', 'سوق', 'سوبر ماركت'].contains(p.kindAr) && match2(p))
+            .toList()
+      ),
     ].where((g) => g.$2.isNotEmpty).toList();
     final saved = widget.me.saved.entries.where((e) => q.isEmpty || _norm(e.value.name).contains(q)).toList();
 
-    IconData iconFor(String kind) => switch (kind) {
+    IconData iconFor(Place p) => switch (p.kindAr) {
           'ميدان' => Icons.trip_origin,
           'مستشفى' => Icons.local_hospital,
           'سوق' || 'سوبر ماركت' => Icons.shopping_bag,
@@ -541,7 +622,7 @@ class _PlanTripScreenState extends State<PlanTripScreen> {
 
     return Scaffold(
       backgroundColor: s.surface,
-      appBar: AppBar(backgroundColor: s.surface, title: Text(widget.title)),
+      appBar: AppBar(backgroundColor: s.surface, title: Text(widget.title ?? t('خطة مشوارك', 'Plan your trip'))),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -561,14 +642,14 @@ class _PlanTripScreenState extends State<PlanTripScreen> {
                   TextField(
                     controller: _from,
                     focusNode: _fromFocus,
-                    decoration: const InputDecoration(hintText: 'هتركب منين؟', isDense: true),
+                    decoration: InputDecoration(hintText: t('هتركب منين؟', 'Pickup location'), isDense: true),
                     onChanged: (v) => setState(() => _q = v),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: _to,
                     focusNode: _toFocus,
-                    decoration: const InputDecoration(hintText: 'رايح فين؟', isDense: true),
+                    decoration: InputDecoration(hintText: t('رايح فين؟', 'Where to?'), isDense: true),
                     onChanged: (v) => setState(() => _q = v),
                   ),
                 ]),
@@ -580,23 +661,25 @@ class _PlanTripScreenState extends State<PlanTripScreen> {
         Expanded(
           child: ListView(children: [
             if (_editingFrom)
-              tile(Icons.gps_fixed, 'موقعي الحالي', 'حدد مكاني بالـ GPS', _useGps, iconBg: qafLime, iconFg: qafMidnight),
-            tile(Icons.pin_drop, 'اختار على الخريطة', 'حرّك الخريطة وحط الدبوس', _pickOnMap,
+              tile(Icons.gps_fixed, t('موقعي الحالي', 'My location'), t('حدد مكاني بالـ GPS', 'Use GPS'), _useGps,
+                  iconBg: qafLime, iconFg: qafMidnight),
+            tile(Icons.pin_drop, t('اختار على الخريطة', 'Choose on map'), t('حرّك الخريطة وحط الدبوس', 'Move the map under the pin'), _pickOnMap,
                 iconBg: qafLime, iconFg: qafMidnight),
             for (final e in saved)
-              tile(e.key == 'home' ? Icons.home : Icons.work, e.key == 'home' ? 'البيت' : 'الشغل', e.value.name,
+              tile(e.key == 'home' ? Icons.home : Icons.work, e.key == 'home' ? t('البيت', 'Home') : t('الشغل', 'Work'), e.value.name,
                   () => _choose(e.value)),
             for (final g in groups) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
                 child: Text(g.$1, style: TextStyle(color: s.onSurfaceVariant, fontWeight: FontWeight.w700, fontSize: 13)),
               ),
-              for (final p in g.$2) tile(iconFor(p.kind), p.name, '${p.kind} · 15 مايو', () => _choose(Spot.fromPlace(p))),
+              for (final p in g.$2)
+                tile(iconFor(p), p.name, '${p.kind} · ${t('15 مايو', '15th of May')}', () => _choose(Spot.fromPlace(p))),
             ],
             if (groups.isEmpty && saved.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text('مفيش مكان بالاسم ده. جرّب "اختار على الخريطة".',
+                child: Text(t('مفيش مكان بالاسم ده. جرّب "اختار على الخريطة".', 'No place with that name. Try "Choose on map".'),
                     textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
               ),
           ]),
@@ -650,7 +733,7 @@ class _MapPickScreenState extends State<MapPickScreen> {
         PositionedDirectional(
           top: MediaQuery.of(context).padding.top + 12,
           start: 12,
-          child: MapButton(icon: Icons.arrow_forward, tooltip: 'رجوع', onTap: () => Navigator.pop(context)),
+          child: MapButton(icon: isEnglish ? Icons.arrow_back : Icons.arrow_forward, tooltip: t('رجوع', 'Back'), onTap: () => Navigator.pop(context)),
         ),
         Align(
           alignment: Alignment.bottomCenter,
@@ -664,15 +747,15 @@ class _MapPickScreenState extends State<MapPickScreen> {
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text(widget.title, style: displayStyle(context, size: 20)),
                   const SizedBox(height: 4),
-                  Text(inside ? 'قريب من ${near.name}' : 'المكان ده بره منطقة الخدمة (15 مايو)',
+                  Text(inside ? t('قريب من ${near.name}', 'Near ${near.name}') : t('المكان ده بره منطقة الخدمة (15 مايو)', 'This spot is outside the service area'),
                       style: TextStyle(color: inside ? null : Theme.of(context).colorScheme.error)),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: inside
                         ? () => Navigator.pop(
-                            context, Spot('نقطة قريبة من ${near.name}', _center.latitude, _center.longitude))
+                            context, Spot(t('نقطة قريبة من ${near.name}', 'Point near ${near.name}'), _center.latitude, _center.longitude))
                         : null,
-                    child: const Text('تأكيد المكان'),
+                    child: Text(t('تأكيد المكان', 'Confirm location')),
                   ),
                 ]),
               ),
@@ -690,8 +773,14 @@ class ChooseRideScreen extends StatefulWidget {
   final Spot pickup;
   final Spot dropoff;
   final Vehicle vehicle;
+  final DateTime? scheduledAt;
   const ChooseRideScreen(
-      {super.key, required this.me, required this.pickup, required this.dropoff, this.vehicle = Vehicle.economy});
+      {super.key,
+      required this.me,
+      required this.pickup,
+      required this.dropoff,
+      this.vehicle = Vehicle.economy,
+      this.scheduledAt});
   @override
   State<ChooseRideScreen> createState() => _ChooseRideScreenState();
 }
@@ -699,7 +788,14 @@ class ChooseRideScreen extends StatefulWidget {
 class _ChooseRideScreenState extends State<ChooseRideScreen> {
   RouteInfo? _route;
   late Vehicle _vehicle = widget.vehicle;
+  late DateTime? _at = widget.scheduledAt;
   bool _busy = false;
+
+  /// الخصم المختار: كوبون كتبه الراكب، أو مكافأة دعوة.
+  Coupon? _coupon;
+  Promo? _referral;
+  bool _useReferral = true;
+  late final Stream<List<Referral>> _refs = Repo.instance.watchMyReferrals();
 
   @override
   void initState() {
@@ -710,28 +806,89 @@ class _ChooseRideScreenState extends State<ChooseRideScreen> {
     });
   }
 
+  int _discountFor(int price, PriceTable prices) {
+    if (_coupon != null) return _coupon!.discountFor(price);
+    if (_referral != null && _useReferral) return prices.referralDiscount > price ? price : prices.referralDiscount;
+    return 0;
+  }
+
+  Promo? get _promo => _coupon != null
+      ? Promo.coupon(_coupon!.code)
+      : (_referral != null && _useReferral ? _referral : null);
+
+  Future<void> _enterCoupon() async {
+    final ctrl = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(t('كود خصم', 'Promo code')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'MAYO10'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(t('إلغاء', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: Text(t('تطبيق', 'Apply'))),
+        ],
+      ),
+    );
+    if (code == null || code.trim().isEmpty || !mounted) return;
+    try {
+      final res = await Repo.instance.checkCoupon(code);
+      if (!mounted) return;
+      final c = res.coupon;
+      if (c == null) {
+        showMsg(context, t('الكود ده مش موجود', 'That code does not exist'));
+      } else if (res.usedByMe) {
+        showMsg(context, t('استخدمت الكود ده قبل كده', 'You already used this code'));
+      } else if (!c.usable) {
+        showMsg(context, t('الكود ده خلص أو اتوقف', 'This code has expired or is no longer active'));
+      } else {
+        setState(() => _coupon = c);
+        showMsg(context, t('تم تطبيق خصم ${c.label}', '${c.label} discount applied'));
+      }
+    } catch (_) {
+      if (mounted) showMsg(context, t('مقدرناش نتأكد من الكود، جرّب تاني', 'Could not check the code, try again'));
+    }
+  }
+
   Future<void> _request(PriceTable prices) async {
     final r = _route;
     if (r == null) return;
+    if (_at != null && _at!.isBefore(DateTime.now().add(const Duration(minutes: 20)))) {
+      showMsg(context, t('ميعاد الحجز لازم يكون بعد 20 دقيقة على الأقل', 'Bookings must be at least 20 minutes ahead'));
+      return;
+    }
     setState(() => _busy = true);
     try {
       final price = prices.price(_vehicle, r.meters, r.seconds);
       await Repo.instance.requestRide(
-        me: widget.me,
-        vehicle: _vehicle,
-        pickup: widget.pickup,
-        dropoff: widget.dropoff,
-        price: price,
-        distanceM: r.meters,
-        durationS: r.seconds,
-        commission: prices.commission(price),
+        widget.me,
+        RideRequest(
+          vehicle: _vehicle,
+          pickup: widget.pickup,
+          dropoff: widget.dropoff,
+          distanceM: r.meters,
+          durationS: r.seconds,
+          scheduledAt: _at,
+          promo: _promo,
+          discount: _discountFor(price, prices),
+        ),
+        prices,
       );
+      if (!mounted) return;
       // الشاشة الرئيسية هتتحول لوحدها لمتابعة الرحلة.
-      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (_at != null) {
+        showMsg(context, t('اتحجز مشوارك ${fmtDayTime(_at!)}. هنبعتلك تذكير قبلها بنص ساعة.',
+            'Trip booked for ${fmtDayTime(_at!)}. We will remind you 30 minutes before.'));
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _busy = false);
-        showMsg(context, 'الطلب موصلش، اتأكد من النت وجرّب تاني');
+        showMsg(context, t('الطلب موصلش، اتأكد من النت وجرّب تاني', 'Request failed. Check your connection and try again'));
       }
     }
   }
@@ -747,74 +904,151 @@ class _ChooseRideScreenState extends State<ChooseRideScreen> {
             pickup: widget.pickup,
             dropoff: widget.dropoff,
             route: r?.points,
-            padding: const EdgeInsets.fromLTRB(40, 90, 40, 460),
+            padding: const EdgeInsets.fromLTRB(40, 90, 40, 520),
           ),
         ),
         PositionedDirectional(
           top: MediaQuery.of(context).padding.top + 12,
           start: 12,
-          child: MapButton(icon: Icons.arrow_forward, tooltip: 'رجوع', onTap: () => Navigator.pop(context)),
+          child: MapButton(
+              icon: isEnglish ? Icons.arrow_back : Icons.arrow_forward,
+              tooltip: t('رجوع', 'Back'),
+              onTap: () => Navigator.pop(context)),
         ),
         Align(
           alignment: Alignment.bottomCenter,
-          child: StreamBuilder<PriceTable>(
-            stream: Repo.instance.watchPrices(),
-            builder: (context, snap) {
-              final prices = snap.data ?? const PriceTable();
-              return Material(
-                elevation: 16,
-                shadowColor: Colors.black45,
-                color: s.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      const SheetHandle(),
-                      Text('اختار مشوار', textAlign: TextAlign.center, style: displayStyle(context, size: 20)),
-                      Text(
-                        r == null
-                            ? 'بنحسب أقصر طريق...'
-                            : '${widget.pickup.name} ← ${widget.dropoff.name} · ${r.km} كم · ${r.minutes} دقيقة',
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 13),
-                      ),
-                      const SizedBox(height: 8),
-                      if (r == null)
-                        const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
-                      else
-                        for (final v in Vehicle.values)
-                          _RideOption(
-                            vehicle: v,
-                            price: prices.price(v, r.meters, r.seconds),
-                            minutes: r.minutes,
-                            selected: _vehicle == v,
-                            onTap: () => setState(() => _vehicle = v),
+          child: StreamBuilder<List<Referral>>(
+            stream: _refs,
+            builder: (context, refSnap) {
+              _referral = referralRewardFor(widget.me.uid, refSnap.data ?? const []);
+              return StreamBuilder<PriceTable>(
+                stream: Repo.instance.watchPrices(),
+                builder: (context, snap) {
+                  final prices = snap.data ?? const PriceTable();
+                  final price = r == null ? 0 : prices.price(_vehicle, r.meters, r.seconds);
+                  final discount = _discountFor(price, prices);
+                  final total = price - discount + widget.me.owedFee;
+                  return Material(
+                    elevation: 16,
+                    shadowColor: Colors.black45,
+                    color: s.surface,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          const SheetHandle(),
+                          Text(_at == null ? t('اختار مشوار', 'Choose a ride') : t('احجز مشوار', 'Book a ride'),
+                              textAlign: TextAlign.center, style: displayStyle(context, size: 20)),
+                          Text(
+                            r == null
+                                ? t('بنحسب أقصر طريق...', 'Finding the shortest route...')
+                                : '${widget.pickup.name} ← ${widget.dropoff.name} · ${r.km} ${t('كم', 'km')} · ${r.minutes} ${t('دقيقة', 'min')}',
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: s.onSurfaceVariant, fontSize: 13),
                           ),
-                      const SizedBox(height: 6),
-                      Row(children: [
-                        Container(
-                          width: 30,
-                          height: 20,
-                          decoration: BoxDecoration(color: qafGreen, borderRadius: BorderRadius.circular(4)),
-                          child: const Icon(Icons.payments, size: 14, color: Colors.white),
-                        ),
-                        const SizedBox(width: 10),
-                        const Text('كاش', style: TextStyle(fontWeight: FontWeight.w700)),
-                        const Spacer(),
-                        Text('سعر تقديري حسب المسافة والوقت', style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
-                      ]),
-                      const SizedBox(height: 10),
-                      FilledButton(
-                        onPressed: r == null || _busy ? null : () => _request(prices),
-                        child: Text(_busy ? 'جاري الطلب...' : 'اطلب مشوار ${_vehicle.label}'),
+                          const SizedBox(height: 6),
+                          // دلوقتي ولا بعدين
+                          Center(
+                            child: ActionChip(
+                              avatar: Icon(_at == null ? Icons.flash_on : Icons.event, size: 18),
+                              label: Text(_at == null
+                                  ? t('دلوقتي · دوس علشان تحجز لميعاد', 'Now · tap to book for later')
+                                  : t('ميعاد: ${fmtDayTime(_at!)} · تغيير', 'At ${fmtDayTime(_at!)} · change')),
+                              onPressed: () async {
+                                final at = await pickScheduleTime(context, initial: _at);
+                                if (mounted) setState(() => _at = at);
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          if (r == null)
+                            const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                          else
+                            for (final v in Vehicle.values)
+                              Builder(builder: (context) {
+                                final p = prices.price(v, r.meters, r.seconds);
+                                return _RideOption(
+                                  vehicle: v,
+                                  price: p - _discountFor(p, prices),
+                                  oldPrice: p,
+                                  at: _at,
+                                  minutes: r.minutes,
+                                  selected: _vehicle == v,
+                                  onTap: () => setState(() => _vehicle = v),
+                                );
+                              }),
+                          const Divider(height: 14),
+                          // طريقة الدفع والخصم
+                          Row(children: [
+                            Container(
+                              width: 30,
+                              height: 20,
+                              decoration: BoxDecoration(color: qafGreen, borderRadius: BorderRadius.circular(4)),
+                              child: const Icon(Icons.payments, size: 14, color: Colors.white),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(t('كاش', 'Cash'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            const Spacer(),
+                            if (_coupon != null)
+                              InputChip(
+                                avatar: const Icon(Icons.local_offer, size: 16),
+                                label: Text('${_coupon!.code} −${egp(discount)}'),
+                                onDeleted: () => setState(() => _coupon = null),
+                              )
+                            else if (_referral != null)
+                              FilterChip(
+                                avatar: const Icon(Icons.card_giftcard, size: 16),
+                                label: Text(t('خصم الدعوة −${egp(prices.referralDiscount)}',
+                                    'Invite reward −${egp(prices.referralDiscount)}')),
+                                selected: _useReferral,
+                                onSelected: (v) => setState(() => _useReferral = v),
+                              )
+                            else
+                              TextButton.icon(
+                                onPressed: _enterCoupon,
+                                icon: const Icon(Icons.local_offer_outlined, size: 18),
+                                label: Text(t('عندك كود خصم؟', 'Promo code?')),
+                              ),
+                          ]),
+                          if (_coupon == null && _referral != null)
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton(
+                                  onPressed: _enterCoupon, child: Text(t('استخدم كود تاني', 'Use a different code'))),
+                            ),
+                          if (widget.me.owedFee > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                t('+ ${widget.me.owedFee} ج رسوم إلغاء قديمة · الإجمالي ${egp(total)}',
+                                    '+ EGP ${widget.me.owedFee} past cancellation fee · total ${egp(total)}'),
+                                style: TextStyle(color: s.onSurfaceVariant, fontSize: 12.5),
+                              ),
+                            ),
+                          Text(
+                            t('سعر تقديري. النهائي حسب المسافة والوقت الفعليين، ومايزيدش عن مرة ونص.',
+                                'Estimated. The final fare follows the actual distance and time, at most 1.5×.'),
+                            style: TextStyle(color: s.onSurfaceVariant, fontSize: 11.5),
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton(
+                            onPressed: r == null || _busy ? null : () => _request(prices),
+                            child: Text(_busy
+                                ? t('جاري الطلب...', 'Requesting...')
+                                : _at == null
+                                    ? t('اطلب مشوار ${_vehicle.label}', 'Request ${_vehicle.label}')
+                                    : t('احجز ${_vehicle.label} ${fmtDayTime(_at!)}',
+                                        'Book ${_vehicle.label} for ${fmtDayTime(_at!)}')),
+                          ),
+                        ]),
                       ),
-                    ]),
-                  ),
-                ),
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -824,20 +1058,185 @@ class _ChooseRideScreenState extends State<ChooseRideScreen> {
   }
 }
 
+/// يختار يوم وساعة للحجز (من بعد 20 دقيقة لحد أسبوع).
+Future<DateTime?> pickScheduleTime(BuildContext context, {DateTime? initial}) async {
+  final now = DateTime.now();
+  final min = now.add(const Duration(minutes: 20));
+  final day = await showDatePicker(
+    context: context,
+    initialDate: initial ?? min,
+    firstDate: DateTime(now.year, now.month, now.day),
+    lastDate: now.add(const Duration(days: 7)),
+    helpText: t('يوم المشوار', 'Trip day'),
+  );
+  if (day == null || !context.mounted) return null;
+  final base = initial ?? min.add(const Duration(minutes: 10));
+  final time = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay(hour: base.hour, minute: (base.minute ~/ 5) * 5),
+    helpText: t('ساعة المشوار', 'Trip time'),
+  );
+  if (time == null || !context.mounted) return null;
+  final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+  if (at.isBefore(min)) {
+    showMsg(context, t('اختار ميعاد بعد 20 دقيقة على الأقل', 'Pick a time at least 20 minutes from now'));
+    return null;
+  }
+  return at;
+}
+
+/// شريط معلومة صغير.
+class _Banner extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _Banner({required this.icon, required this.text});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: qafLime.withValues(alpha: .25), borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          Icon(icon, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5))),
+        ]),
+      );
+}
+
+/// الرحلات المحجوزة للراكب.
+class _UpcomingList extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return StreamBuilder<List<Ride>>(
+      stream: Repo.instance.watchMyUpcoming(),
+      builder: (context, snap) {
+        final list = snap.data ?? const <Ride>[];
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(t('مشاويرك المحجوزة', 'Your booked trips'), style: displayStyle(context, size: 18)),
+            const SizedBox(height: 6),
+            for (final r in list)
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: r.status == RideStatus.booked ? qafLime : s.surfaceContainerHighest,
+                    child: Icon(r.status == RideStatus.booked ? Icons.event_available : Icons.event,
+                        color: qafMidnight),
+                  ),
+                  title: Text(fmtDayTime(r.scheduledAt ?? DateTime.now()),
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(
+                    '${r.dropoff.name} · ${r.vehicle.label} · ${egp(r.price - r.discount + r.feeCarried)}\n'
+                    '${r.status == RideStatus.booked ? t('${(r.driverName ?? '').split(' ').first} أكّد الحجز', '${(r.driverName ?? '').split(' ').first} confirmed') : t('مستني سواق يأكّد', 'Waiting for a driver to confirm')}',
+                  ),
+                  isThreeLine: true,
+                  trailing: IconButton(
+                    tooltip: t('إلغاء الحجز', 'Cancel booking'),
+                    icon: const Icon(Icons.close),
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (c) => AlertDialog(
+                          title: Text(t('تلغي الحجز؟', 'Cancel this booking?')),
+                          content: Text(t('الإلغاء قبل الميعاد ببلاش.', 'Cancelling before the trip is free.')),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('لأ', 'No'))),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('ألغي', 'Cancel it'))),
+                          ],
+                        ),
+                      );
+                      if (ok == true) await Repo.instance.cancelRide(r, by: Actor.rider);
+                    },
+                  ),
+                ),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// ادعي صاحبك: كود الدعوة ومكافآتك.
+class _InviteCard extends StatelessWidget {
+  final AppUser me;
+  const _InviteCard({required this.me});
+
+  Future<void> _share(BuildContext context, int discount) async {
+    try {
+      final code = await Repo.instance.ensureInviteCode(me);
+      if (!context.mounted) return;
+      final text = t(
+          'جرّب مشوار مايو للتوصيل جوه 15 مايو. سجّل بكود الدعوة $code وخد خصم $discount ج على أول مشوار:\n$kWebAppUrl',
+          'Try Mishwar Mayo for rides in 15th of May City. Sign up with invite code $code and get EGP $discount off:\n$kWebAppUrl');
+      await shareText(context, text);
+    } catch (_) {
+      if (context.mounted) showMsg(context, t('حصلت مشكلة، جرّب تاني', 'Something went wrong, try again'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<PriceTable>(
+      stream: Repo.instance.watchPrices(),
+      builder: (context, snap) {
+        final d = (snap.data ?? const PriceTable()).referralDiscount;
+        return Material(
+          color: qafLime,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => _share(context, d),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                const Icon(Icons.card_giftcard, size: 36, color: qafMidnight),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('ادعي صاحبك وخدوا خصم', 'Invite a friend, both save'),
+                        style: const TextStyle(color: qafMidnight, fontSize: 17, fontWeight: FontWeight.w800)),
+                    Text(
+                        t('$d ج خصم ليك و$d ج ليه${me.inviteCode == null ? '' : ' · كودك ${me.inviteCode}'}',
+                            'EGP $d off for each of you${me.inviteCode == null ? '' : ' · your code ${me.inviteCode}'}'),
+                        style: const TextStyle(color: qafMidnight)),
+                  ]),
+                ),
+                const Icon(Icons.share, color: qafMidnight),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _RideOption extends StatelessWidget {
   final Vehicle vehicle;
   final int price;
   final int minutes;
+  final int? oldPrice;
+  final DateTime? at;
   final bool selected;
   final VoidCallback onTap;
   const _RideOption(
-      {required this.vehicle, required this.price, required this.minutes, required this.selected, required this.onTap});
+      {required this.vehicle,
+      required this.price,
+      this.oldPrice,
+      this.at,
+      required this.minutes,
+      required this.selected,
+      required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     final pickupIn = vehicle == Vehicle.moto ? 2 : 4;
-    final arrive = TimeOfDay.fromDateTime(DateTime.now().add(Duration(minutes: minutes + pickupIn)));
+    final arrive = (at ?? DateTime.now()).add(Duration(minutes: minutes + (at == null ? pickupIn : 0)));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: InkWell(
@@ -866,16 +1265,22 @@ class _RideOption extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       decoration: BoxDecoration(color: qafLime, borderRadius: BorderRadius.circular(4)),
-                      child: const Text('الأسرع',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: qafMidnight)),
+                      child: Text(t('الأسرع', 'Fastest'),
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: qafMidnight)),
                     ),
                   ],
                 ]),
-                Text('توصل ${arrive.format(context)} · ${vehicle.hint}',
+                Text('${t('توصل', 'Arrive')} ${fmtTime(arrive)} · ${vehicle.hint}',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: s.onSurfaceVariant)),
               ]),
             ),
-            Text('$price ج.م', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(egp(price), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              if (oldPrice != null && oldPrice != price)
+                Text(egp(oldPrice!),
+                    style: TextStyle(
+                        fontSize: 12, color: s.onSurfaceVariant, decoration: TextDecoration.lineThrough)),
+            ]),
           ]),
         ),
       ),

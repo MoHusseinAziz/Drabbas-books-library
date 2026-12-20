@@ -6,10 +6,17 @@ service cloud.firestore {
   match /databases/{db}/documents {
 
     function signedIn() { return request.auth != null; }
-    function me() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    function userPath(uid) { return /databases/$(db)/documents/users/$(uid); }
+    function ridePath(id) { return /databases/$(db)/documents/rides/$(id); }
+    function me() { return get(userPath(request.auth.uid)).data; }
     function isAdmin() { return signedIn() && me().role == 'admin'; }
+    // فريق الإدارة: المدير والموظفين
+    function isStaff() { return signedIn() && me().role in ['admin', 'staff']; }
+    function licenseOk(d) {
+      return !('licenseExpiry' in d) || d.licenseExpiry == null || d.licenseExpiry > request.time;
+    }
     function isApprovedDriver() {
-      return signedIn() && me().role == 'driver' && me().driver.status == 'approved';
+      return signedIn() && me().role == 'driver' && me().driver.status == 'approved' && licenseOk(me().driver);
     }
     function changedOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
@@ -20,8 +27,23 @@ service cloud.firestore {
       return s.keys().hasOnly(['name', 'lat', 'lng']) && s.name is string && s.name.size() <= 80
         && s.lat is number && s.lng is number;
     }
+    // نفس حسبة التطبيق: تقريب مسطّح للمسافة بالمتر
+    function inArea(s, a) {
+      let dx = (s.lng - a.lng) * 96500;
+      let dy = (s.lat - a.lat) * 111000;
+      return dx * dx + dy * dy <= a.radiusM * a.radiusM;
+    }
+    function straightLine(r) {
+      let dx = (r.dropoff.lng - r.pickup.lng) * 96500;
+      let dy = (r.dropoff.lat - r.pickup.lat) * 111000;
+      return math.sqrt(dx * dx + dy * dy);
+    }
+    function priceFor(f, meters, seconds) {
+      let raw = math.floor(f.base + f.perKm * meters / 1000.0 + f.perMin * seconds / 60.0 + 0.5);
+      return raw < f.min ? f.min : raw;
+    }
 
-    // ---------- الأسعار ----------
+    // ---------- الإعدادات والأسعار ----------
     match /settings/pricing {
       allow read: if signedIn();
       allow write: if isAdmin();
@@ -29,62 +51,215 @@ service cloud.firestore {
 
     // ---------- المستخدمين ----------
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      function data() { return request.resource.data; }
+      function old() { return resource.data; }
 
-      // أول تسجيل: راكب، أو سواق حالته "مستني الموافقة"
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+
+      // أول تسجيل: راكب، أو سواق حالته "مستني الموافقة". الرقم الموقوف مايسجلش تاني.
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.phone == request.auth.token.phone_number
+        && data().phone == request.auth.token.phone_number
+        && !exists(/databases/$(db)/documents/bans/$(request.auth.token.phone_number))
+        && data().name is string && data().name.size() > 0 && data().name.size() <= 60
+        && (!('createdAt' in data()) || data().createdAt == request.time)
+        && (!('inviteCode' in data())
+            || getAfter(/databases/$(db)/documents/invites/$(data().inviteCode)).data.uid == uid)
         && (
-          (request.resource.data.role == 'rider' && !('driver' in request.resource.data))
-          || (request.resource.data.role == 'driver'
-              && request.resource.data.driver.status == 'pending'
-              && request.resource.data.driver.vehicle in categories()
-              && request.resource.data.driver.online == false
-              && request.resource.data.driver.ratingSum == 0
-              && request.resource.data.driver.ratingCount == 0)
+          (data().role == 'rider'
+            && data().keys().hasOnly(['name', 'phone', 'role', 'createdAt', 'inviteCode']))
+          || (data().role == 'driver'
+              && data().keys().hasOnly(['name', 'phone', 'role', 'createdAt', 'inviteCode', 'driver'])
+              && data().driver.keys().hasOnly(['status', 'vehicle', 'carModel', 'color', 'plate',
+                                               'licenseExpiry', 'online', 'ratingSum', 'ratingCount'])
+              && data().driver.status == 'pending'
+              && data().driver.vehicle in categories()
+              && data().driver.online == false
+              && data().driver.ratingSum == 0
+              && data().driver.ratingCount == 0)
         );
 
       allow update: if isAdmin()
-        // السواق يغيّر "متاح / مش متاح" بس
+        // الموظف: يقبل / يوقف سواق، أو يوقف راكب. ومايلمسش الإدارة.
+        || (isStaff() && old().role in ['rider', 'driver']
+            && ((changedOnly(['driver'])
+                 && data().driver.diff(old().driver).affectedKeys().hasOnly(['status', 'online']))
+             || changedOnly(['suspended'])))
+        // السواق يغيّر "متاح / مش متاح"، أو يجدد تاريخ الرخصة
         || (signedIn() && request.auth.uid == uid && changedOnly(['driver'])
-            && request.resource.data.driver.diff(resource.data.driver).affectedKeys().hasOnly(['online'])
-            && (request.resource.data.driver.online == false || resource.data.driver.status == 'approved'))
+            && data().driver.diff(old().driver).affectedKeys().hasOnly(['online'])
+            && (data().driver.online == false || old().driver.status == 'approved'))
+        || (signedIn() && request.auth.uid == uid && changedOnly(['driver'])
+            && data().driver.diff(old().driver).affectedKeys().hasOnly(['licenseExpiry'])
+            && data().driver.licenseExpiry > request.time)
         // أي حد يحفظ أماكنه (البيت / الشغل)
         || (signedIn() && request.auth.uid == uid && changedOnly(['saved'])
-            && request.resource.data.saved.keys().hasOnly(['home', 'work'])
-            && (!('home' in request.resource.data.saved) || spotOk(request.resource.data.saved.home))
-            && (!('work' in request.resource.data.saved) || spotOk(request.resource.data.saved.work)))
-        // الراكب يضيف تقييم للسواق بعد رحلة خلصت معاه (نجمة من 1 لـ 5)
-        || (signedIn() && resource.data.role == 'driver' && changedOnly(['driver'])
-            && request.resource.data.driver.diff(resource.data.driver).affectedKeys().hasOnly(['ratingSum', 'ratingCount'])
-            && request.resource.data.driver.ratingCount == resource.data.driver.ratingCount + 1
-            && request.resource.data.driver.ratingSum - resource.data.driver.ratingSum >= 1
-            && request.resource.data.driver.ratingSum - resource.data.driver.ratingSum <= 5);
+            && data().saved.keys().hasOnly(['home', 'work'])
+            && (!('home' in data().saved) || spotOk(data().saved.home))
+            && (!('work' in data().saved) || spotOk(data().saved.work)))
+        // كود الدعوة للحسابات القديمة (مرة واحدة)
+        || (signedIn() && request.auth.uid == uid && changedOnly(['inviteCode'])
+            && !('inviteCode' in old())
+            && getAfter(/databases/$(db)/documents/invites/$(data().inviteCode)).data.uid == uid)
+        // الراكب يقيّم السواق مرة واحدة بعد رحلة خلصت معاه
+        || (signedIn() && old().role == 'driver' && changedOnly(['driver'])
+            && driverRatedOk())
+        // السواق يقيّم الراكب مرة واحدة بعد رحلة خلصت معاه
+        || (signedIn() && changedOnly(['riderStats']) && riderRatedOk())
+        // رسوم إلغاء بتتسجل على الراكب مع إلغاء الرحلة
+        || (signedIn() && changedOnly(['owedFee', 'feeRide']) && feeAddedOk())
+        // والرسوم بتتشال لما السواق يحصّلها في الرحلة اللي بعدها
+        || (signedIn() && changedOnly(['owedFee', 'feeRide']) && feePaidOk());
+
+      function driverRatedOk() {
+        let n = data().driver;
+        let o = old().driver;
+        let rid = n.lastRatedRide;
+        let before = get(ridePath(rid)).data;
+        let after = getAfter(ridePath(rid)).data;
+        return n.diff(o).affectedKeys().hasOnly(['ratingSum', 'ratingCount', 'lastRatedRide'])
+          && before.driverId == uid && before.riderId == request.auth.uid
+          && before.status == 'completed' && !('riderRating' in before)
+          && n.ratingCount == o.ratingCount + 1
+          && n.ratingSum == o.ratingSum + after.riderRating;
+      }
+      function riderRatedOk() {
+        let n = data().riderStats;
+        let o = old().get('riderStats', {'sum': 0, 'count': 0});
+        let before = get(ridePath(n.lastRide)).data;
+        let after = getAfter(ridePath(n.lastRide)).data;
+        return n.keys().hasOnly(['sum', 'count', 'lastRide'])
+          && before.riderId == uid && before.get('driverId', '') == request.auth.uid
+          && before.status == 'completed' && !('ratedRider' in before)
+          && n.count == o.get('count', 0) + 1
+          && n.sum == o.get('sum', 0) + after.ratedRider;
+      }
+      function feeAddedOk() {
+        let rid = data().feeRide;
+        let before = get(ridePath(rid)).data;
+        let after = getAfter(ridePath(rid)).data;
+        return before.riderId == uid && before.status != 'cancelled'
+          && (request.auth.uid == uid || before.get('driverId', '') == request.auth.uid)
+          && after.status == 'cancelled' && after.get('cancelFee', 0) > 0
+          && data().owedFee == old().get('owedFee', 0) + after.cancelFee;
+      }
+      function feePaidOk() {
+        let rid = data().feeRide;
+        let before = get(ridePath(rid)).data;
+        let after = getAfter(ridePath(rid)).data;
+        return before.riderId == uid && before.get('driverId', '') == request.auth.uid
+          && before.status == 'ongoing' && after.status == 'completed'
+          && before.get('feeCarried', 0) > 0
+          && data().owedFee == old().get('owedFee', 0) - before.feeCarried;
+      }
 
       // حذف الحساب من جوه التطبيق (شرط من جوجل بلاي وآبل)
       allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
     }
 
+    // ---------- الأرقام الموقوفة ----------
+    match /bans/{phone} {
+      allow read, write: if isStaff();
+    }
+
+    // ---------- أكواد الدعوة ----------
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && code.matches('^[A-Z0-9]{6}$')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ---------- الدعوات (مستند لكل حد اتدعى، باسم رقمه) ----------
+    match /referrals/{invitee} {
+      function rideUsing(rid, side) {
+        let r = getAfter(ridePath(rid)).data;
+        return !exists(ridePath(rid)) && r.riderId == request.auth.uid
+          && r.promo.kind == 'ref' && r.promo.id == invitee && r.promo.side == side;
+      }
+      allow read: if isStaff()
+        || (signedIn() && (invitee == request.auth.uid || resource.data.inviter == request.auth.uid));
+      // بيتعمل بس مع تسجيل الحساب الجديد نفسه، وبكود صاحب حقيقي
+      allow create: if signedIn() && invitee == request.auth.uid
+        && request.resource.data.keys().hasOnly(['inviter', 'code', 'inviteeUsed', 'inviterUsed', 'createdAt'])
+        && get(/databases/$(db)/documents/invites/$(request.resource.data.code)).data.uid == request.resource.data.inviter
+        && request.resource.data.inviter != request.auth.uid
+        && !exists(userPath(request.auth.uid)) && existsAfter(userPath(request.auth.uid))
+        && request.resource.data.inviteeUsed == false && request.resource.data.inviterUsed == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn() && (
+        (invitee == request.auth.uid && resource.data.inviteeUsed == false
+          && changedOnly(['inviteeUsed', 'inviteeRide']) && request.resource.data.inviteeUsed == true
+          && rideUsing(request.resource.data.inviteeRide, 'invitee'))
+        || (resource.data.inviter == request.auth.uid && resource.data.inviteeUsed == true
+          && resource.data.inviterUsed == false
+          && changedOnly(['inviterUsed', 'inviterRide']) && request.resource.data.inviterUsed == true
+          && rideUsing(request.resource.data.inviterRide, 'inviter')));
+      allow delete: if false;
+    }
+
+    // ---------- الكوبونات ----------
+    match /coupons/{code} {
+      allow get: if signedIn();
+      allow list: if isStaff();
+      allow create: if isAdmin() && code.matches('^[A-Z0-9]{4,12}$')
+        && request.resource.data.type in ['percent', 'fixed']
+        && request.resource.data.value is int && request.resource.data.value > 0
+        && (request.resource.data.type == 'fixed' || request.resource.data.value <= 100)
+        && request.resource.data.used == 0;
+      allow update: if (isAdmin() && changedOnly(['active']))
+        // استخدام الكوبون: العداد يزيد واحد مع تسجيل الاستخدام للراكب ده
+        || (signedIn() && changedOnly(['used'])
+            && request.resource.data.used == resource.data.used + 1
+            && !exists(/databases/$(db)/documents/couponUses/$(code + '_' + request.auth.uid))
+            && existsAfter(/databases/$(db)/documents/couponUses/$(code + '_' + request.auth.uid)));
+      allow delete: if isAdmin();
+    }
+
+    // كل راكب يستخدم الكوبون مرة واحدة
+    match /couponUses/{id} {
+      allow read: if isStaff() || (signedIn() && id.matches('.*_' + request.auth.uid));
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'code', 'rideId'])
+        && request.resource.data.uid == request.auth.uid
+        && id == request.resource.data.code + '_' + request.auth.uid
+        && !exists(ridePath(request.resource.data.rideId))
+        && getAfter(ridePath(request.resource.data.rideId)).data.riderId == request.auth.uid
+        && getAfter(ridePath(request.resource.data.rideId)).data.promo.code == request.resource.data.code;
+      allow update, delete: if false;
+    }
+
     // ---------- البلاغات (استغاثة / شكوى) ----------
     match /reports/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.byUid == request.auth.uid);
+      allow read: if isStaff() || (signedIn() && resource.data.byUid == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.byUid == request.auth.uid
         && request.resource.data.type in ['sos', 'complaint']
         && request.resource.data.open == true
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000;
-      allow update: if isAdmin() && changedOnly(['open']);
+      allow update: if isStaff() && changedOnly(['open']);
       allow delete: if false;
     }
 
     // ---------- تحصيل العمولة من السواقين ----------
     match /settlements/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow read: if isStaff() || (signedIn() && resource.data.driverId == request.auth.uid);
       allow create: if isAdmin()
         && request.resource.data.amount is int
         && request.resource.data.amount > 0 && request.resource.data.amount <= 100000;
       allow update, delete: if false; // السجل مايتعدلش، أي غلطة تتصلح بتسوية جديدة
+    }
+
+    // ---------- سجل إجراءات الإدارة (مايتعدلش ولا يتمسح) ----------
+    match /audit/{id} {
+      allow read: if isAdmin();
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly(['by', 'byName', 'action', 'target', 'at'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
     }
 
     // ---------- الرحلات ----------
@@ -93,22 +268,94 @@ service cloud.firestore {
       function next() { return request.resource.data; }
       function isRider() { return signedIn() && ride().riderId == request.auth.uid; }
       function isDriver() { return signedIn() && ride().get('driverId', '') == request.auth.uid; }
+      function driverKeys() {
+        return ['driverId', 'driverName', 'driverPhone', 'driverCar', 'driverColor', 'driverPlate', 'driverScore'];
+      }
 
-      // السعر لازم يطابق جدول الأسعار (فتح عداد + كيلو + دقيقة)، والمسافة
-      // ماتقلش عن الخط المستقيم بين النقطتين، والوقت معقول للمسافة،
-      // علشان محدش يطلب رحلة بسعر من عنده.
+      // التسعيرة محفوظة في الرحلة ولازم تطابق جدول الأسعار وقت الطلب، والسعر
+      // لازم يطابقها (فتح عداد + كيلو + دقيقة). المسافة ماتقلش عن الخط
+      // المستقيم، والوقت معقول، والنقطتين جوه نطاق الخدمة.
       function priceOk(r) {
         let t = pricing();
-        let f = t[r.vehicle];
-        let raw = math.floor(f.base + f.perKm * r.distanceM / 1000.0 + f.perMin * r.durationS / 60.0 + 0.5);
-        let p = raw < f.min ? f.min : (raw > 500 ? 500 : raw);
-        let dx = (r.dropoff.lng - r.pickup.lng) * 96500;
-        let dy = (r.dropoff.lat - r.pickup.lat) * 111000;
-        return r.distanceM is int && r.distanceM >= 0 && r.distanceM <= 30000
-          && r.distanceM >= math.sqrt(dx * dx + dy * dy) * 0.95
+        let p0 = priceFor(r.fare, r.distanceM, r.durationS);
+        let p = p0 > 500 ? 500 : p0;
+        let area = t.get('area', null);
+        return r.fare == t[r.vehicle] && r.commissionPercent == t.commissionPercent
+          && r.distanceM is int && r.distanceM >= 0 && r.distanceM <= 30000
+          && r.distanceM >= straightLine(r) * 0.95
           && r.durationS is int && r.durationS <= 7200 && r.durationS * 30 >= r.distanceM
           && r.price == p
-          && r.commission == math.floor(p * t.commissionPercent / 100.0 + 0.5);
+          && r.commission == math.floor(p * t.commissionPercent / 100.0 + 0.5)
+          && (area == null || (inArea(r.pickup, area) && inArea(r.dropoff, area)));
+      }
+
+      // الخصم: كوبون شغال لسه الراكب ماستخدموش، أو مكافأة دعوة
+      function promoOk(r) {
+        return !('promo' in r) ? !('discount' in r)
+          : (r.promo.kind == 'coupon' ? couponOk(r) : referralOk(r));
+      }
+      function couponOk(r) {
+        let code = r.promo.code;
+        let c = get(/databases/$(db)/documents/coupons/$(code)).data;
+        let raw = c.type == 'percent' ? math.floor(r.price * c.value / 100.0 + 0.5) : c.value;
+        let capped = (c.type == 'percent' && raw > c.maxDiscount) ? c.maxDiscount : raw;
+        let d = capped > r.price ? r.price : capped;
+        return r.promo.keys().hasOnly(['kind', 'code'])
+          && c.active == true && c.expiresAt > request.time && c.used < c.maxUses
+          && r.discount == d
+          && existsAfter(/databases/$(db)/documents/couponUses/$(code + '_' + request.auth.uid))
+          && getAfter(/databases/$(db)/documents/coupons/$(code)).data.used == c.used + 1;
+      }
+      function referralOk(r) {
+        let id = r.promo.id;
+        let ref = get(/databases/$(db)/documents/referrals/$(id)).data;
+        let d0 = pricing().get('referralDiscount', 15);
+        let d = d0 > r.price ? r.price : d0;
+        return r.promo.keys().hasOnly(['kind', 'id', 'side']) && r.discount == d
+          && ((r.promo.side == 'invitee' && id == request.auth.uid && ref.inviteeUsed == false
+               && getAfter(/databases/$(db)/documents/referrals/$(id)).data.inviteeUsed == true)
+           || (r.promo.side == 'inviter' && ref.inviter == request.auth.uid
+               && ref.inviteeUsed == true && ref.inviterUsed == false
+               && getAfter(/databases/$(db)/documents/referrals/$(id)).data.inviterUsed == true));
+      }
+
+      // السعر النهائي: بنفس تسعيرة الطلب، بالمسافة والوقت الفعليين، ومايزيدش
+      // عن مرة ونص السعر المتوقع. الوقت مايزيدش عن اللي فات من بداية الرحلة.
+      function finalOk(r, n) {
+        let p0 = priceFor(r.fare, n.finalDistanceM, n.finalDurationS);
+        let cap0 = math.floor(r.price * 1.5);
+        let cap = cap0 > 500 ? 500 : cap0;
+        let p = p0 > cap ? cap : p0;
+        let elapsedMs = request.time.toMillis() - r.ongoingAt.toMillis();
+        return n.finalDistanceM is int && n.finalDistanceM >= straightLine(r) * 0.95
+          && n.finalDistanceM <= r.distanceM * 3 + 2000
+          && n.finalDurationS is int && n.finalDurationS >= 0
+          && n.finalDurationS * 1000 <= elapsedMs + 600000
+          && n.finalPrice == p
+          && n.finalCommission == math.floor(p * r.commissionPercent / 100.0 + 0.5);
+      }
+      // الرسوم القديمة على الراكب بتتشال في نفس الخطوة
+      function feeCleared(r) {
+        return r.get('feeCarried', 0) == 0
+          || getAfter(userPath(r.riderId)).data.get('feeRide', '') == rideId;
+      }
+
+      // رسوم الإلغاء: بتتسجل على الراكب في نفس الخطوة
+      function feeCharged(fee) {
+        return (fee == 0 && !('cancelFee' in next())
+                && changedOnly(['status', 'cancelledAt', 'cancelledBy']))
+          || (fee > 0 && next().cancelFee == fee
+              && changedOnly(['status', 'cancelledAt', 'cancelledBy', 'cancelFee'])
+              && getAfter(userPath(ride().riderId)).data.get('feeRide', '') == rideId);
+      }
+      function cancelling(by) {
+        return next().status == 'cancelled' && next().cancelledBy == by && next().cancelledAt == request.time;
+      }
+      function riderCancelFee() {
+        let fee = pricing().get('cancelFee', 0);
+        return ride().status == 'arrived' ? fee
+          : (ride().status == 'accepted'
+             && request.time > ride().acceptedAt + duration.value(2, 'm') ? fee : 0);
       }
 
       // السواق ياخد طلبات فئته بس ('car' القديمة = اقتصادي)
@@ -116,35 +363,84 @@ service cloud.firestore {
         let v = me().driver.vehicle;
         return v == 'car' ? 'economy' : v;
       }
+      function takenBy(status) {
+        return next().status == status && next().driverId == request.auth.uid
+          && next().driverName == me().name && next().driverPhone == me().phone
+          && next().driverScore == {'sum': me().driver.ratingSum, 'count': me().driver.ratingCount}
+          && next()[status + 'At'] == request.time
+          && changedOnly(driverKeys().concat(['status', status + 'At']));
+      }
 
-      allow read: if isAdmin() || isRider() || isDriver()
-        || (isApprovedDriver() && ride().status == 'searching');
+      allow read: if isStaff() || isRider() || isDriver()
+        || (isApprovedDriver() && ride().status in ['searching', 'scheduled']);
 
       allow create: if signedIn()
+        && !me().get('suspended', false)
         && next().riderId == request.auth.uid
-        && next().status == 'searching'
+        && next().riderScore == {'sum': me().get('riderStats', {}).get('sum', 0),
+                                 'count': me().get('riderStats', {}).get('count', 0)}
         && next().vehicle in categories()
-        && !('driverId' in next())
-        && !('riderRating' in next())
-        && priceOk(next());
+        && next().createdAt == request.time
+        && next().get('feeCarried', 0) == me().get('owedFee', 0)
+        && !('driverId' in next()) && !('riderRating' in next()) && !('ratedRider' in next())
+        && !('finalPrice' in next()) && !('cancelFee' in next()) && !('shareToken' in next())
+        && ((next().status == 'searching' && !('scheduledAt' in next()))
+            || (next().status == 'scheduled' && next().scheduledAt is timestamp
+                && next().scheduledAt > request.time + duration.value(15, 'm')
+                && next().scheduledAt < request.time + duration.value(8, 'd')))
+        && priceOk(next())
+        && promoOk(next());
 
       allow update: if isAdmin()
-        // الراكب يلغي قبل ما يركب
-        || (isRider() && ride().status in ['searching', 'accepted']
-            && next().status == 'cancelled' && changedOnly(['status', 'cancelledAt']))
+        // الموظف يلغي رحلة
+        || (isStaff() && (ride().status in ['scheduled', 'booked', 'searching', 'accepted', 'arrived', 'ongoing'])
+            && cancelling('admin') && changedOnly(['status', 'cancelledAt', 'cancelledBy']))
+        // الراكب يلغي (برسوم لو المهلة عدّت بعد ما السواق قبل، أو السواق وصل)
+        || (isRider() && ride().status in ['scheduled', 'booked', 'searching']
+            && cancelling('rider') && changedOnly(['status', 'cancelledAt', 'cancelledBy']))
+        || (isRider() && ride().status in ['accepted', 'arrived']
+            && cancelling('rider') && feeCharged(riderCancelFee()))
+        // الحجز قرّب ميعاده ومحدش أكّده: يتحول لطلب عادي
+        || (isRider() && ride().status == 'scheduled' && next().status == 'searching'
+            && changedOnly(['status']) && request.time > ride().scheduledAt - duration.value(20, 'm'))
         // الراكب يقيّم مرة واحدة بعد ما الرحلة تخلص
         || (isRider() && ride().status == 'completed' && !('riderRating' in ride())
-            && changedOnly(['riderRating']) && next().riderRating >= 1 && next().riderRating <= 5)
-        // سواق مقبول ياخد طلب لسه مفتوح
+            && changedOnly(['riderRating']) && next().riderRating is int
+            && next().riderRating >= 1 && next().riderRating <= 5)
+        // السواق يقيّم الراكب مرة واحدة
+        || (isDriver() && ride().status == 'completed' && !('ratedRider' in ride())
+            && changedOnly(['ratedRider']) && next().ratedRider is int
+            && next().ratedRider >= 1 && next().ratedRider <= 5)
+        // سواق مقبول ياخد طلب لسه مفتوح، أو يأكد حجز
         || (isApprovedDriver() && ride().status == 'searching' && ride().vehicle == myCategory()
-            && next().status == 'accepted' && next().driverId == request.auth.uid
-            && changedOnly(['status', 'driverId', 'driverName', 'driverPhone',
-                            'driverCar', 'driverPlate', 'acceptedAt']))
+            && takenBy('accepted'))
+        || (isApprovedDriver() && ride().status == 'scheduled' && ride().vehicle == myCategory()
+            && takenBy('booked'))
+        // السواق يعتذر عن حجز أكّده (يرجع مفتوح لغيره)
+        || (isDriver() && ride().status == 'booked' && next().status == 'scheduled'
+            && changedOnly(driverKeys().concat(['status', 'bookedAt']))
+            && !('driverId' in next()))
+        // السواق يبدأ التحرك للحجز قبل ميعاده بساعة بالكتير
+        || (isDriver() && ride().status == 'booked' && next().status == 'accepted'
+            && changedOnly(['status', 'acceptedAt']) && next().acceptedAt == request.time
+            && request.time > ride().scheduledAt - duration.value(60, 'm'))
         // السواق يمشّي الرحلة خطوة خطوة
-        || (isDriver() && changedOnly(['status', 'arrivedAt', 'ongoingAt', 'completedAt', 'cancelledAt'])
-            && ((ride().status == 'accepted' && next().status in ['arrived', 'cancelled'])
-             || (ride().status == 'arrived' && next().status == 'ongoing')
-             || (ride().status == 'ongoing' && next().status == 'completed')))
+        || (isDriver() && ride().status == 'accepted' && next().status == 'arrived'
+            && changedOnly(['status', 'arrivedAt']) && next().arrivedAt == request.time)
+        || (isDriver() && ride().status == 'arrived' && next().status == 'ongoing'
+            && changedOnly(['status', 'ongoingAt']) && next().ongoingAt == request.time)
+        || (isDriver() && ride().status == 'ongoing' && next().status == 'completed'
+            && next().completedAt == request.time && feeCleared(ride())
+            && ((!('fare' in ride()) && changedOnly(['status', 'completedAt']))
+                || (changedOnly(['status', 'completedAt', 'finalDistanceM', 'finalDurationS',
+                                 'finalPrice', 'finalCommission'])
+                    && finalOk(ride(), next()))))
+        // السواق يلغي قبل ما يوصل، أو بعد ما يستنى 5 دقايق والراكب مانزلش (برسوم)
+        || (isDriver() && ride().status == 'accepted' && cancelling('driver')
+            && changedOnly(['status', 'cancelledAt', 'cancelledBy']))
+        || (isDriver() && ride().status == 'arrived' && cancelling('driver')
+            && request.time > ride().arrivedAt + duration.value(5, 'm')
+            && feeCharged(pricing().get('cancelFee', 0)))
         // السواق يبعت مكانه أثناء الرحلة
         || (isDriver() && ride().status in ['accepted', 'arrived', 'ongoing']
             && changedOnly(['driverLat', 'driverLng']))
@@ -160,11 +456,11 @@ service cloud.firestore {
     // ---------- الشات بين الراكب والسواق ----------
     // بس طرفين الرحلة، وبس وهي شغالة، ومحدش يعدّل أو يمسح رسالة.
     match /rides/{rideId}/messages/{msgId} {
-      function r() { return get(/databases/$(db)/documents/rides/$(rideId)).data; }
+      function r() { return get(ridePath(rideId)).data; }
       function party() {
         return signedIn() && (r().riderId == request.auth.uid || r().get('driverId', '') == request.auth.uid);
       }
-      allow read: if party() || isAdmin();
+      allow read: if party() || isStaff();
       allow create: if party()
         && r().status in ['accepted', 'arrived', 'ongoing']
         && request.resource.data.keys().hasOnly(['from', 'text', 'at'])
@@ -179,7 +475,7 @@ service cloud.firestore {
     // أي حد معاه الرمز (24 حرف عشوائي) يقدر يقرا المستند ده بس، من غير ما
     // يقدر يعرض قايمة باللينكات. وفيه بيانات قليلة من غير أرقام تليفونات.
     match /shares/{token} {
-      function rideAfter(id) { return getAfter(/databases/$(db)/documents/rides/$(id)).data; }
+      function rideAfter(id) { return getAfter(ridePath(id)).data; }
       allow get: if true;
       allow list: if false;
       allow create: if signedIn() && token.size() >= 20
@@ -191,7 +487,8 @@ service cloud.firestore {
       allow update: if signedIn()
         && changedOnly(['status', 'driverLat', 'driverLng', 'driverName', 'car', 'plate'])
         && (rideAfter(resource.data.rideId).riderId == request.auth.uid
-            || rideAfter(resource.data.rideId).get('driverId', '') == request.auth.uid)
+            || rideAfter(resource.data.rideId).get('driverId', '') == request.auth.uid
+            || isStaff())
         && request.resource.data.status == rideAfter(resource.data.rideId).status;
       allow delete: if false;
     }

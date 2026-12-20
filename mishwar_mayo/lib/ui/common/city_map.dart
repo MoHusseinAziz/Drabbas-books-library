@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
+import '../../core/pricing.dart';
 import '../../core/zones.dart';
 import 'theme.dart';
 
@@ -23,6 +24,9 @@ class CityMap extends StatefulWidget {
   final void Function(LatLng point)? onTap;
   final EdgeInsets padding;
 
+  /// دايرة منطقة الخدمة (في إعدادات الإدارة).
+  final ServiceArea? area;
+
   const CityMap({
     super.key,
     this.pickup,
@@ -30,6 +34,7 @@ class CityMap extends StatefulWidget {
     this.route,
     this.car,
     this.onTap,
+    this.area,
     this.padding = const EdgeInsets.fromLTRB(40, 90, 40, 360),
   });
 
@@ -91,6 +96,17 @@ class _CityMapState extends State<CityMap> {
           userAgentPackageName: 'com.mishwarmayo.mishwar_mayo',
           tileBuilder: dark ? darkModeTileBuilder : null,
         ),
+        if (widget.area != null)
+          CircleLayer(circles: [
+            CircleMarker(
+              point: LatLng(widget.area!.lat, widget.area!.lng),
+              radius: widget.area!.radiusM.toDouble(),
+              useRadiusInMeter: true,
+              color: qafLime.withValues(alpha: .18),
+              borderColor: qafMidnight,
+              borderStrokeWidth: 2,
+            ),
+          ]),
         if (widget.route != null && widget.route!.length > 1)
           PolylineLayer(polylines: [
             Polyline(points: widget.route!, color: Colors.white, strokeWidth: 9),

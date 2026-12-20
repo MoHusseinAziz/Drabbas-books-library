@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../data/demo_repo.dart';
 import '../../data/repo.dart';
@@ -11,7 +12,7 @@ class DemoLoginScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
+    final txt = Theme.of(context).textTheme;
     void go(Role r) => (Repo.instance as DemoRepo).signInAs(r);
     Widget option(IconData icon, String title, String sub, Role r, {bool main = false}) => Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -33,12 +34,12 @@ class DemoLoginScreen extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(title,
-                          style: t.titleMedium?.copyWith(
+                          style: txt.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700, color: main ? qafLime : null)),
-                      Text(sub, style: t.bodySmall?.copyWith(color: main ? qafIvory : null)),
+                      Text(sub, style: txt.bodySmall?.copyWith(color: main ? qafIvory : null)),
                     ]),
                   ),
-                  Icon(Icons.chevron_left, color: main ? qafLime : null),
+                  Icon(isEnglish ? Icons.chevron_right : Icons.chevron_left, color: main ? qafLime : null),
                 ]),
               ),
             ),
@@ -49,14 +50,14 @@ class DemoLoginScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            const SizedBox(height: 24),
+            const Align(alignment: AlignmentDirectional.centerEnd, child: LangButton()),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('مشوار',
-                  style: t.displaySmall?.copyWith(fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.primary)),
+              Text(t('مشوار', 'Mishwar'),
+                  style: txt.displaySmall?.copyWith(fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.primary)),
               const SizedBox(width: 6),
               const CircleAvatar(radius: 6, backgroundColor: qafLime),
             ]),
-            Text('توصيل جوه 15 مايو بسعر معروف', textAlign: TextAlign.center, style: t.bodyLarge),
+            Text(t('توصيل جوه 15 مايو بسعر معروف', 'Rides around 15th of May City at a known price'), textAlign: TextAlign.center, style: txt.bodyLarge),
             const SizedBox(height: 20),
             Container(
               padding: const EdgeInsets.all(12),
@@ -64,16 +65,18 @@ class DemoLoginScreen extends StatelessWidget {
                 color: qafLime.withValues(alpha: .25),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Text(
-                'نسخة عرض: الخريطة والطرق والأسعار حقيقية، بس السواقين والركاب '
-                'وهميين والبيانات بتتمسح لما تقفل الصفحة.',
+              child: Text(
+                t('نسخة عرض: الخريطة والطرق والأسعار حقيقية، بس السواقين والركاب '
+                    'وهميين والبيانات بتتمسح لما تقفل الصفحة.',
+                    'Demo version: the map, roads and prices are real, but drivers and riders '
+                    'are simulated and data is cleared when you close the page.'),
                 textAlign: TextAlign.center,
               ),
             ),
             const SizedBox(height: 24),
-            option(Icons.person, 'جرّب كراكب', 'اطلب مشوار، وسواق وهمي هيقبل ويوصلك', Role.rider, main: true),
-            option(Icons.drive_eta, 'جرّب كسواق', 'شغّل "متاح" وهيجيلك طلب من راكب وهمي', Role.driver),
-            option(Icons.dashboard, 'لوحة الإدارة', 'السواقين والأسعار والرحلات', Role.admin),
+            option(Icons.person, t('جرّب كراكب', 'Try as a rider'), t('اطلب مشوار، وسواق وهمي هيقبل ويوصلك', 'Request a ride and a simulated driver takes you'), Role.rider, main: true),
+            option(Icons.drive_eta, t('جرّب كسواق', 'Try as a driver'), t('شغّل "متاح" وهيجيلك طلب من راكب وهمي', 'Go online and get a request from a simulated rider'), Role.driver),
+            option(Icons.dashboard, t('لوحة الإدارة', 'Admin panel'), t('السواقين والركاب والتقارير والأسعار', 'Drivers, riders, reports and prices'), Role.admin),
           ],
         ),
       ),

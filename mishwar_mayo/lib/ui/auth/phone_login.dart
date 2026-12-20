@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/i18n.dart';
 import '../common/theme.dart';
 
 /// يحوّل رقم مصري زي 01012345678 لـ +201012345678. يرجّع null لو الرقم غلط.
@@ -39,7 +40,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   Future<void> _sendCode() async {
     final phone = normalizeEgyptPhone(_phone.text);
     if (phone == null) {
-      showMsg(context, 'اكتب رقم موبايل مصري صحيح، زي 01012345678');
+      showMsg(context, t('اكتب رقم موبايل مصري صحيح، زي 01012345678', 'Enter a valid Egyptian mobile number, like 01012345678'));
       return;
     }
     setState(() => _busy = true);
@@ -76,7 +77,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   Future<void> _confirm() async {
     final code = _code.text.trim();
     if (code.length < 6) {
-      showMsg(context, 'الكود 6 أرقام');
+      showMsg(context, t('الكود 6 أرقام', 'The code is 6 digits'));
       return;
     }
     setState(() => _busy = true);
@@ -90,7 +91,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       showMsg(context,
-          e.code == 'invalid-verification-code' ? 'الكود غلط، راجعه وجرّب تاني' : authErrorText(e));
+          e.code == 'invalid-verification-code' ? t('الكود غلط، راجعه وجرّب تاني', 'Wrong code, check it and try again') : authErrorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -99,45 +100,46 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final codeSent = _verificationId != null || _webConfirm != null;
-    final t = Theme.of(context).textTheme;
+    final txt = Theme.of(context).textTheme;
     return Scaffold(
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            const SizedBox(height: 40),
+            const Align(alignment: AlignmentDirectional.centerEnd, child: LangButton()),
+            const SizedBox(height: 16),
             Icon(Icons.local_taxi, size: 72, color: Theme.of(context).colorScheme.primary),
             const SizedBox(height: 12),
-            Text('مشوار مايو', textAlign: TextAlign.center, style: t.headlineMedium),
-            Text('توصيل جوه 15 مايو بسعر معروف',
-                textAlign: TextAlign.center, style: t.bodyLarge),
+            Text(t('مشوار مايو', 'Mishwar Mayo'), textAlign: TextAlign.center, style: txt.headlineMedium),
+            Text(t('توصيل جوه 15 مايو بسعر معروف', 'Rides around 15th of May City at a known price'),
+                textAlign: TextAlign.center, style: txt.bodyLarge),
             const SizedBox(height: 40),
             if (!codeSent) ...[
               TextField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(
-                    labelText: 'رقم الموبايل', hintText: '01012345678'),
+                decoration: InputDecoration(
+                    labelText: t('رقم الموبايل', 'Mobile number'), hintText: '01012345678'),
               ),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _busy ? null : _sendCode,
-                child: Text(_busy ? 'جاري الإرسال...' : 'ابعتلي كود'),
+                child: Text(_busy ? t('جاري الإرسال...', 'Sending...') : t('ابعتلي كود', 'Send me a code')),
               ),
             ] else ...[
-              Text('اكتب الكود اللي وصلك في رسالة', style: t.titleMedium),
+              Text(t('اكتب الكود اللي وصلك في رسالة', 'Enter the code we sent by SMS'), style: txt.titleMedium),
               const SizedBox(height: 12),
               TextField(
                 controller: _code,
                 keyboardType: TextInputType.number,
                 textDirection: TextDirection.ltr,
                 maxLength: 6,
-                decoration: const InputDecoration(labelText: 'الكود'),
+                decoration: InputDecoration(labelText: t('الكود', 'Code')),
               ),
               FilledButton(
                 onPressed: _busy ? null : _confirm,
-                child: Text(_busy ? 'جاري التأكيد...' : 'تأكيد'),
+                child: Text(_busy ? t('جاري التأكيد...', 'Confirming...') : t('تأكيد', 'Confirm')),
               ),
               TextButton(
                 onPressed: _busy
@@ -146,14 +148,14 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                           _verificationId = null;
                           _webConfirm = null;
                         }),
-                child: const Text('غيّر الرقم'),
+                child: Text(t('غيّر الرقم', 'Change number')),
               ),
             ],
             const SizedBox(height: 24),
             TextButton(
               onPressed: () => launchUrl(Uri.parse('${Uri.base.origin}${Uri.base.path}?demo=1'),
                   webOnlyWindowName: '_self'),
-              child: const Text('جرّب نسخة العرض من غير تسجيل'),
+              child: Text(t('جرّب نسخة العرض من غير تسجيل', 'Try the demo without signing in')),
             ),
           ],
         ),
@@ -167,18 +169,18 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
 String authErrorText(Object e) {
   final code = e is FirebaseAuthException ? e.code : '$e';
   final msg = switch (code) {
-    'invalid-phone-number' => 'الرقم مش صحيح',
-    'too-many-requests' => 'محاولات كتير، استنى شوية وجرّب تاني',
-    'quota-exceeded' => 'وصلنا للحد اليومي للرسايل في Firebase',
-    'billing-not-enabled' => 'Firebase محتاج تفعيل الخطة المدفوعة (Blaze) علشان يبعت SMS',
-    'operation-not-allowed' => 'تسجيل الدخول بالموبايل مش متفعّل في Firebase',
-    'unauthorized-domain' => 'اللينك ده مش متضاف في Authorized domains في Firebase',
+    'invalid-phone-number' => t('الرقم مش صحيح', 'Invalid number'),
+    'too-many-requests' => t('محاولات كتير، استنى شوية وجرّب تاني', 'Too many attempts, wait a bit and try again'),
+    'quota-exceeded' => t('وصلنا للحد اليومي للرسايل في Firebase', 'Daily SMS limit reached in Firebase'),
+    'billing-not-enabled' => t('Firebase محتاج تفعيل الخطة المدفوعة (Blaze) علشان يبعت SMS', 'Firebase needs the paid (Blaze) plan to send SMS'),
+    'operation-not-allowed' => t('تسجيل الدخول بالموبايل مش متفعّل في Firebase', 'Phone sign-in is not enabled in Firebase'),
+    'unauthorized-domain' => t('اللينك ده مش متضاف في Authorized domains في Firebase', 'This domain is not in Firebase authorized domains'),
     'captcha-check-failed' || 'invalid-app-credential' || 'missing-app-credential' =>
-      'التحقق "أنا مش روبوت" فشل. حدّث الصفحة وجرّب تاني',
-    'network-request-failed' => 'مفيش نت، اتأكد من الاتصال',
-    'web-context-cancelled' || 'popup-closed-by-user' => 'اتقفل التحقق قبل ما يخلص، جرّب تاني',
-    _ => 'حصلت مشكلة',
+      t('التحقق "أنا مش روبوت" فشل. حدّث الصفحة وجرّب تاني', 'The "not a robot" check failed. Refresh and try again'),
+    'network-request-failed' => t('مفيش نت، اتأكد من الاتصال', 'No internet, check your connection'),
+    'web-context-cancelled' || 'popup-closed-by-user' => t('اتقفل التحقق قبل ما يخلص، جرّب تاني', 'Verification was closed before finishing, try again'),
+    _ => t('حصلت مشكلة', 'Something went wrong'),
   };
   final detail = e is FirebaseAuthException ? (e.message ?? '') : '';
-  return '$msg\n(كود: $code${detail.isEmpty ? '' : ' - $detail'})';
+  return '$msg\n(${t('كود', 'code')}: $code${detail.isEmpty ? '' : ' - $detail'})';
 }

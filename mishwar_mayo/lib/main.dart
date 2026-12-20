@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 
+import 'core/i18n.dart';
 import 'core/models.dart';
 import 'data/demo_repo.dart';
 import 'data/repo.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // ?demo=1 في اللينك بيفتح نسخة العرض حتى بعد ربط Firebase.
   final demo = Uri.base.queryParameters['demo'] == '1';
+  await loadAppLang();
   try {
     if (demo) throw StateError('demo');
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
@@ -36,19 +38,24 @@ class MishwarApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'مشوار مايو',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('ar', 'EG'),
-      supportedLocales: const [Locale('ar', 'EG')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
-      // لينك متابعة رحلة (?track=...) بيفتح شاشة المتابعة من غير تسجيل دخول.
-      home: _trackToken() != null ? TrackScreen(token: _trackToken()!) : const AuthGate(),
+    // تغيير اللغة بيعيد بناء التطبيق كله (والإنجليزي من الشمال لليمين).
+    return ValueListenableBuilder<String>(
+      valueListenable: appLang,
+      builder: (context, lang, _) => MaterialApp(
+        key: ValueKey(lang),
+        title: t('مشوار مايو', 'Mishwar Mayo'),
+        debugShowCheckedModeBanner: false,
+        locale: lang == 'en' ? const Locale('en') : const Locale('ar', 'EG'),
+        supportedLocales: const [Locale('ar', 'EG'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        // لينك متابعة رحلة (?track=...) بيفتح شاشة المتابعة من غير تسجيل دخول.
+        home: _trackToken() != null ? TrackScreen(token: _trackToken()!) : const AuthGate(),
+      ),
     );
   }
 }
@@ -78,10 +85,19 @@ class AuthGate extends StatelessWidget {
             if (snap.connectionState == ConnectionState.waiting) return const LoadingScreen();
             final me = snap.data;
             if (me == null) return const ProfileSetupScreen();
+            if (me.suspended && !me.role.isStaff) {
+              return MessageScreen(
+                icon: Icons.block,
+                title: t('حسابك موقوف', 'Your account is suspended'),
+                body: t('الإدارة وقفت الحساب ده. لو شايف إن ده غلط، كلّم خدمة العملاء.',
+                    'This account was suspended by the admin team. If you think this is a mistake, contact support.'),
+                action: OutlinedButton(onPressed: Repo.instance.signOut, child: Text(t('خروج', 'Sign out'))),
+              );
+            }
             return switch (me.role) {
               Role.rider => RiderHome(me: me),
               Role.driver => DriverHome(me: me),
-              Role.admin => const AdminHome(),
+              Role.admin || Role.staff => AdminHome(me: me),
             };
           },
         );

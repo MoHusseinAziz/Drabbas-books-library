@@ -4,62 +4,89 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../core/pricing.dart';
 import '../../core/zones.dart';
 import '../../data/location.dart';
+import '../../data/reminders.dart';
 import '../../data/repo.dart';
 import '../../data/routing.dart';
 import '../common/chat_screen.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
-import '../rider/ride_tracking.dart' show vehicleIcon;
+import '../rider/ride_tracking.dart' show vehicleIcon, FareBreakdown;
+import '../rider/rider_account.dart' show confirmDeleteAccount, reportProblem;
 
-class DriverHome extends StatelessWidget {
+class DriverHome extends StatefulWidget {
   final AppUser me;
   const DriverHome({super.key, required this.me});
+  @override
+  State<DriverHome> createState() => _DriverHomeState();
+}
+
+class _DriverHomeState extends State<DriverHome> {
+  /// آخر رحلة شغالة، علشان لما تخلص نطلب من السواق يقيّم الراكب.
+  Ride? _last;
+  String? _toRate;
 
   @override
   Widget build(BuildContext context) {
+    final me = widget.me;
+    Widget out() => TextButton(onPressed: () => Repo.instance.signOut(), child: Text(t('خروج', 'Sign out')));
     switch (me.driverStatus) {
       case DriverStatus.pending:
       case null:
         return MessageScreen(
           icon: Icons.hourglass_top,
-          title: 'طلبك بيتراجع',
-          body:
+          title: t('طلبك بيتراجع', 'Your application is under review'),
+          body: t(
               'الإدارة هتتواصل معاك على ${me.phone} علشان تشوف البطاقة والرخصة. '
-              'أول ما يوافقوا، الشاشة دي هتتغير لوحدها.',
-          action: TextButton(
-            onPressed: () => Repo.instance.signOut(),
-            child: const Text('خروج'),
-          ),
+                  'أول ما يوافقوا، الشاشة دي هتتغير لوحدها.',
+              'The team will contact you on ${me.phone} to check your ID and licence. '
+                  'Once approved, this screen will change by itself.'),
+          action: out(),
         );
       case DriverStatus.blocked:
         return MessageScreen(
           icon: Icons.block,
-          title: 'حسابك موقوف',
-          body: 'تواصل مع الإدارة لو فيه سوء فهم.',
-          action: TextButton(
-            onPressed: () => Repo.instance.signOut(),
-            child: const Text('خروج'),
-          ),
+          title: t('حسابك موقوف', 'Your account is suspended'),
+          body: t('تواصل مع الإدارة لو فيه سوء فهم.', 'Contact the team if you think this is a mistake.'),
+          action: out(),
         );
       case DriverStatus.approved:
         return StreamBuilder<Ride?>(
           stream: Repo.instance.watchMyActiveRideAsDriver(),
           builder: (context, snap) {
-            if (snap.connectionState == ConnectionState.waiting) {
-              return const LoadingScreen();
-            }
+            if (snap.connectionState == ConnectionState.waiting) return const LoadingScreen();
             final ride = snap.data;
-            if (ride != null) return DriverRideScreen(ride: ride);
+            if (ride != null) {
+              _last = ride;
+              return DriverRideScreen(ride: ride);
+            }
+            final last = _last;
+            _last = null;
+            if (last != null && last.status == RideStatus.ongoing) _toRate = last.id;
+            if (_toRate != null) {
+              return RateRiderScreen(
+                key: ValueKey(_toRate),
+                rideId: _toRate!,
+                onClose: () => setState(() => _toRate = null),
+              );
+            }
             return _DriverDashboard(me: me);
           },
         );
     }
   }
 }
+
+/// صافي السواق من رحلة واحدة.
+int driverNet(Ride r) => switch (r.status) {
+      RideStatus.completed => r.charged - r.commissionDue,
+      RideStatus.cancelled => r.cancelFee,
+      _ => 0,
+    };
 
 // ======================= الشاشة الرئيسية للسواق =======================
 class _DriverDashboard extends StatefulWidget {
@@ -72,6 +99,8 @@ class _DriverDashboard extends StatefulWidget {
 class _DriverDashboardState extends State<_DriverDashboard> {
   Position? _pos;
   String? _accepting;
+  StreamSubscription<List<Ride>>? _bookings;
+  List<Ride> _myBookings = const [];
 
   /// الطلبات اللي السواق رفضها أو عدّى وقتها (بتختفي من عنده بس).
   final Set<String> _skipped = {};
@@ -79,40 +108,42 @@ class _DriverDashboardState extends State<_DriverDashboard> {
   @override
   void initState() {
     super.initState();
+    _bookings = Repo.instance.watchMyBookings().listen((l) {
+      if (mounted) setState(() => _myBookings = l);
+      Reminders.sync(l, asDriver: true);
+    });
     if (Repo.instance.isDemo) return;
     LocationService.current().then((p) {
       if (mounted) setState(() => _pos = p);
     });
   }
 
-  double? _distanceTo(Ride r) => _pos == null
-      ? null
-      : distanceMeters(
-          _pos!.latitude,
-          _pos!.longitude,
-          r.pickup.lat,
-          r.pickup.lng,
-        );
+  @override
+  void dispose() {
+    _bookings?.cancel();
+    super.dispose();
+  }
+
+  double? _distanceTo(Ride r) =>
+      _pos == null ? null : distanceMeters(_pos!.latitude, _pos!.longitude, r.pickup.lat, r.pickup.lng);
 
   Future<void> _accept(Ride r) async {
     setState(() => _accepting = r.id);
     try {
       final ok = await Repo.instance.acceptRide(r.id, widget.me);
       if (!ok && mounted) {
-        showMsg(context, 'سواق تاني سبقك للطلب ده');
+        showMsg(context, t('سواق تاني سبقك للطلب ده', 'Another driver took this request'));
         setState(() => _skipped.add(r.id));
       }
     } catch (_) {
-      if (mounted) showMsg(context, 'محصلش قبول، جرّب تاني');
+      if (mounted) showMsg(context, t('محصلش قبول، جرّب تاني', 'Could not accept, try again'));
     } finally {
       if (mounted) setState(() => _accepting = null);
     }
   }
 
-  Future<void> _logout() async {
-    await Repo.instance.setOnline(false);
-    await Repo.instance.signOut();
-  }
+  void _openBookings() => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => DriverBookingsScreen(me: widget.me, myPos: _pos)));
 
   @override
   Widget build(BuildContext context) {
@@ -121,38 +152,23 @@ class _DriverDashboardState extends State<_DriverDashboard> {
     return LedgerBuilder(
       driverUid: me.uid,
       builder: (context, prices, ledger, rides) {
-        final blocked = ledger.blocked(prices.debtLimit);
+        final debtBlocked = ledger.blocked(prices.debtLimit);
+        final blocked = debtBlocked || me.licenseExpired;
         if (blocked && me.online) {
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => Repo.instance.setOnline(false),
-          );
+          WidgetsBinding.instance.addPostFrameCallback((_) => Repo.instance.setOnline(false));
         }
         final online = me.online && !blocked;
         final now = DateTime.now();
         final today = DateTime(now.year, now.month, now.day);
-        final todayRides = rides
-            .where((r) => (r.createdAt ?? now).isAfter(today))
-            .toList();
-        final todayNet = todayRides.fold<int>(
-          0,
-          (a, r) =>
-              a +
-              r.price -
-              (r.commission > 0 ? r.commission : prices.commission(r.price)),
-        );
-        final myPos = _pos == null
-            ? null
-            : LatLng(_pos!.latitude, _pos!.longitude);
+        final todayRides = rides.where((r) => (r.completedAt ?? r.createdAt ?? now).isAfter(today)).toList();
+        final todayTrips = todayRides.where((r) => r.status == RideStatus.completed).length;
+        final todayNet = todayRides.fold<int>(0, (a, r) => a + driverNet(r));
+        final myPos = _pos == null ? null : LatLng(_pos!.latitude, _pos!.longitude);
         return Scaffold(
           body: Stack(
             children: [
-              Positioned.fill(
-                child: CityMap(
-                  car: online ? myPos : null,
-                  padding: const EdgeInsets.all(60),
-                ),
-              ),
-              // فوق: خروج، الأرباح، الحالة
+              Positioned.fill(child: CityMap(car: online ? myPos : null, padding: const EdgeInsets.all(60))),
+              // فوق: القايمة، الأرباح، الحالة
               Positioned(
                 top: MediaQuery.of(context).padding.top + 12,
                 left: 12,
@@ -160,10 +176,9 @@ class _DriverDashboardState extends State<_DriverDashboard> {
                 child: Row(
                   children: [
                     MapButton(
-                      icon: Icons.logout,
-                      tooltip: 'خروج',
-                      onTap: _logout,
-                    ),
+                        icon: Icons.menu,
+                        tooltip: t('القايمة', 'Menu'),
+                        onTap: () => _showDriverMenu(context, me, prices, ledger, rides)),
                     const Spacer(),
                     Material(
                       color: qafMidnight,
@@ -171,21 +186,11 @@ class _DriverDashboardState extends State<_DriverDashboard> {
                       elevation: 3,
                       child: InkWell(
                         customBorder: const StadiumBorder(),
-                        onTap: () =>
-                            _showEarnings(context, prices, ledger, rides),
+                        onTap: () => _showEarnings(context, prices, ledger, rides),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 9,
-                          ),
-                          child: Text(
-                            '$todayNet ج.م',
-                            style: const TextStyle(
-                              color: qafLime,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                          child: Text(egp(todayNet),
+                              style: const TextStyle(color: qafLime, fontSize: 20, fontWeight: FontWeight.w800)),
                         ),
                       ),
                     ),
@@ -195,26 +200,13 @@ class _DriverDashboardState extends State<_DriverDashboard> {
                       shape: const StadiumBorder(),
                       elevation: 3,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircleAvatar(
-                              radius: 5,
-                              backgroundColor: online ? qafGreen : s.outline,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              online ? 'متاح' : 'مش متاح',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          CircleAvatar(radius: 5, backgroundColor: online ? qafGreen : s.outline),
+                          const SizedBox(width: 6),
+                          Text(online ? t('متاح', 'Online') : t('مش متاح', 'Offline'),
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ]),
                       ),
                     ),
                   ],
@@ -224,21 +216,15 @@ class _DriverDashboardState extends State<_DriverDashboard> {
                 alignment: Alignment.bottomCenter,
                 child: online
                     ? StreamBuilder<List<Ride>>(
-                        stream: Repo.instance.watchOpenRequests(
-                          me.vehicle ?? Vehicle.economy,
-                        ),
+                        stream: Repo.instance.watchOpenRequests(me.vehicle ?? Vehicle.economy),
                         builder: (context, snap) {
-                          final list = [...?snap.data]
-                            ..removeWhere((r) => _skipped.contains(r.id));
-                          list.sort(
-                            (a, b) => (_distanceTo(a) ?? 0).compareTo(
-                              _distanceTo(b) ?? 0,
-                            ),
-                          );
+                          final list = [...?snap.data]..removeWhere((r) => _skipped.contains(r.id));
+                          list.sort((a, b) => (_distanceTo(a) ?? 0).compareTo(_distanceTo(b) ?? 0));
                           if (list.isEmpty) {
                             return _OnlineIdle(
                               me: me,
-                              todayTrips: todayRides.length,
+                              bookings: _myBookings.length,
+                              onBookings: _openBookings,
                               onStop: () => Repo.instance.setOnline(false),
                             );
                           }
@@ -256,16 +242,15 @@ class _DriverDashboardState extends State<_DriverDashboard> {
                       )
                     : _Offline(
                         me: me,
-                        blocked: blocked,
+                        debtBlocked: debtBlocked,
                         owed: ledger.owed,
                         debtLimit: prices.debtLimit,
-                        todayTrips: todayRides.length,
+                        todayTrips: todayTrips,
                         todayNet: todayNet,
-                        onGo: blocked
-                            ? null
-                            : () => Repo.instance.setOnline(true),
-                        onEarnings: () =>
-                            _showEarnings(context, prices, ledger, rides),
+                        bookings: _myBookings.length,
+                        onBookings: _openBookings,
+                        onGo: blocked ? null : () => Repo.instance.setOnline(true),
+                        onEarnings: () => _showEarnings(context, prices, ledger, rides),
                       ),
               ),
             ],
@@ -275,23 +260,18 @@ class _DriverDashboardState extends State<_DriverDashboard> {
     );
   }
 
-  void _showEarnings(
-    BuildContext context,
-    PriceTable prices,
-    DriverLedger ledger,
-    List<Ride> rides,
-  ) {
+  void _showEarnings(BuildContext context, PriceTable prices, DriverLedger ledger, List<Ride> rides) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (c) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('أرباحي', style: displayStyle(c, size: 22)),
+              Text(t('أرباحي', 'My earnings'), style: displayStyle(c, size: 22)),
               const SizedBox(height: 12),
               EarningsCard(prices: prices, ledger: ledger, rides: rides),
             ],
@@ -300,72 +280,203 @@ class _DriverDashboardState extends State<_DriverDashboard> {
       ),
     );
   }
+
+  void _showDriverMenu(BuildContext context, AppUser me, PriceTable prices, DriverLedger ledger, List<Ride> rides) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) {
+        final s = Theme.of(c).colorScheme;
+        final exp = me.licenseExpiry;
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                CircleAvatar(
+                  radius: 26,
+                  backgroundColor: qafMidnight,
+                  child: Text(me.name.isEmpty ? '?' : me.name.characters.first,
+                      style: const TextStyle(color: qafLime, fontSize: 22, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(me.name, style: displayStyle(c, size: 20)),
+                    Text(
+                        [me.vehicle?.label, me.carModel, me.carColor, me.plate]
+                            .whereType<String>()
+                            .where((x) => x.isNotEmpty)
+                            .join(' · '),
+                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 13)),
+                  ]),
+                ),
+                ScoreChip(me.rating),
+              ]),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(Icons.event_note),
+                title: Text(t('الحجوزات', 'Bookings')),
+                subtitle: Text(t('${_myBookings.length} حجز مأكّد', '${_myBookings.length} confirmed')),
+                onTap: () {
+                  Navigator.pop(c);
+                  _openBookings();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: Text(t('أرباحي والعمولة', 'Earnings & commission')),
+                onTap: () {
+                  Navigator.pop(c);
+                  _showEarnings(context, prices, ledger, rides);
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.badge_outlined, color: me.licenseExpired || me.licenseExpiringSoon ? s.error : null),
+                title: Text(t('الرخصة', 'Licence')),
+                subtitle: Text(exp == null
+                    ? t('مفيش تاريخ انتهاء متسجل', 'No expiry date saved')
+                    : '${me.licenseExpired ? t('انتهت', 'Expired') : t('بتنتهي', 'Expires')} ${exp.day}/${exp.month}/${exp.year}'),
+                trailing: TextButton(
+                  onPressed: () {
+                    Navigator.pop(c);
+                    renewLicense(context);
+                  },
+                  child: Text(t('تحديث', 'Update')),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.translate),
+                title: Text(t('اللغة', 'Language')),
+                subtitle: Text(isEnglish ? 'English' : 'العربية'),
+                onTap: () {
+                  Navigator.pop(c);
+                  setAppLang(isEnglish ? 'ar' : 'en');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.support_agent),
+                title: Text(t('المساعدة والبلاغات', 'Help & reports')),
+                onTap: () {
+                  Navigator.pop(c);
+                  reportProblem(context, me);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.privacy_tip_outlined),
+                title: Text(t('الخصوصية والشروط', 'Privacy & terms')),
+                onTap: () => openSite('privacy.html'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: Text(t('خروج', 'Sign out')),
+                onTap: () async {
+                  Navigator.pop(c);
+                  await Repo.instance.setOnline(false);
+                  await Repo.instance.signOut();
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.delete_forever, color: s.error),
+                title: Text(t('حذف الحساب', 'Delete account'), style: TextStyle(color: s.error)),
+                onTap: () {
+                  Navigator.pop(c);
+                  confirmDeleteAccount(context);
+                },
+              ),
+              const SizedBox(height: 8),
+              const LegalLinks(),
+            ]),
+          ),
+        );
+      },
+    );
+  }
 }
 
-Widget _sheet(
-  BuildContext context,
-  List<Widget> children, {
-  EdgeInsets? padding,
-}) => Material(
-  color: Theme.of(context).colorScheme.surface,
-  elevation: 16,
-  shadowColor: Colors.black45,
-  borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-  child: SafeArea(
-    top: false,
-    child: Padding(
-      padding: padding ?? const EdgeInsets.fromLTRB(18, 10, 18, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+/// السواق بيسجل تاريخ انتهاء الرخصة الجديدة بعد التجديد.
+Future<void> renewLicense(BuildContext context) async {
+  final now = DateTime.now();
+  final d = await showDatePicker(
+    context: context,
+    initialDate: now.add(const Duration(days: 365)),
+    firstDate: now.add(const Duration(days: 1)),
+    lastDate: now.add(const Duration(days: 365 * 10)),
+    helpText: t('تاريخ انتهاء الرخصة الجديدة', 'New licence expiry date'),
+  );
+  if (d == null || !context.mounted) return;
+  try {
+    await Repo.instance.updateLicenseExpiry(d);
+    if (context.mounted) {
+      showMsg(context, t('اتسجل. الإدارة ممكن تطلب تشوف الرخصة الجديدة.', 'Saved. The team may ask to see the new licence.'));
+    }
+  } catch (_) {
+    if (context.mounted) showMsg(context, t('محصلش، اتأكد من النت', 'Failed, check your connection'));
+  }
+}
+
+Widget _sheet(BuildContext context, List<Widget> children, {EdgeInsets? padding}) => Material(
+      color: Theme.of(context).colorScheme.surface,
+      elevation: 16,
+      shadowColor: Colors.black45,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: padding ?? const EdgeInsets.fromLTRB(18, 10, 18, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+        ),
       ),
-    ),
-  ),
-);
+    );
 
 Widget _stat(BuildContext context, String value, String label) => Expanded(
-  child: Container(
-    margin: const EdgeInsets.symmetric(horizontal: 4),
-    padding: const EdgeInsets.symmetric(vertical: 10),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Column(
-      children: [
-        Text(
-          value,
-          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-        ),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    ),
-  ),
-);
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+        child: Column(children: [
+          Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          Text(label, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ]),
+      ),
+    );
+
+class _BookingsChip extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+  const _BookingsChip({required this.count, required this.onTap});
+  @override
+  Widget build(BuildContext context) => ActionChip(
+        avatar: const Icon(Icons.event_note, size: 18),
+        label: Text(count == 0
+            ? t('حجوزات لمواعيد جاية', 'Scheduled trips')
+            : t('$count حجز مأكّد · شوف الحجوزات', '$count booked · see bookings')),
+        onPressed: onTap,
+      );
+}
 
 class _Offline extends StatelessWidget {
   final AppUser me;
-  final bool blocked;
+  final bool debtBlocked;
   final int owed;
   final int debtLimit;
   final int todayTrips;
   final int todayNet;
+  final int bookings;
+  final VoidCallback onBookings;
   final VoidCallback? onGo;
   final VoidCallback onEarnings;
   const _Offline({
     required this.me,
-    required this.blocked,
+    required this.debtBlocked,
     required this.owed,
     required this.debtLimit,
     required this.todayTrips,
     required this.todayNet,
+    required this.bookings,
+    required this.onBookings,
     required this.onGo,
     required this.onEarnings,
   });
@@ -375,29 +486,38 @@ class _Offline extends StatelessWidget {
     final s = Theme.of(context).colorScheme;
     final go = Material(
       color: onGo == null ? s.outline : qafLime,
-      shape: const CircleBorder(
-        side: BorderSide(color: Colors.white, width: 5),
-      ),
+      shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 5)),
       elevation: 8,
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onGo,
-        child: const SizedBox(
+        child: SizedBox(
           width: 84,
           height: 84,
           child: Center(
-            child: Text(
-              'ابدأ',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: qafMidnight,
-              ),
-            ),
+            child: Text(t('ابدأ', 'GO'),
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: qafMidnight)),
           ),
         ),
       ),
     );
+    final (title, body) = me.licenseExpired
+        ? (
+            t('رخصتك انتهت', 'Your licence has expired'),
+            t('جدّد الرخصة وسجّل التاريخ الجديد علشان ترجع تستقبل طلبات.',
+                'Renew your licence and enter the new date to receive requests again.')
+          )
+        : debtBlocked
+            ? (
+                t('متوقف بسبب المديونية', 'Paused: balance due'),
+                t('عليك $owed جنيه للتطبيق (الحد $debtLimit). سدّد للإدارة علشان ترجع تشتغل.',
+                    'You owe EGP $owed (limit $debtLimit). Settle with the team to start again.')
+              )
+            : (
+                t('انت مش متاح', 'You are offline'),
+                t('دوس "ابدأ" علشان طلبات ${me.vehicle?.label ?? ''} توصلك.',
+                    'Tap "GO" to receive ${me.vehicle?.label ?? ''} requests.')
+              );
     // الزرار الكبير نصه فوق الدرج ونصه جواه.
     return Stack(
       alignment: Alignment.topCenter,
@@ -407,35 +527,43 @@ class _Offline extends StatelessWidget {
           padding: const EdgeInsets.only(top: 42),
           child: _sheet(context, [
             const SizedBox(height: 40),
-            Text(
-              blocked ? 'متوقف بسبب المديونية' : 'انت مش متاح',
-              textAlign: TextAlign.center,
-              style: displayStyle(context, size: 22),
-            ),
-            Text(
-              blocked
-                  ? 'عليك $owed جنيه عمولة (الحد $debtLimit). سدّد للإدارة علشان ترجع تشتغل.'
-                  : 'دوس "ابدأ" علشان طلبات ${me.vehicle?.label ?? ''} توصلك.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: blocked ? s.error : s.onSurfaceVariant),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                _stat(context, '$todayTrips', 'رحلات النهارده'),
-                _stat(context, '$todayNet ج', 'صافي النهارده'),
-                _stat(
-                  context,
-                  me.rating == null ? '—' : me.rating!.toStringAsFixed(1),
-                  'تقييمك',
+            Text(title, textAlign: TextAlign.center, style: displayStyle(context, size: 22)),
+            Text(body,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: onGo == null ? s.error : s.onSurfaceVariant)),
+            if (me.licenseExpired)
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => renewLicense(context),
+                  icon: const Icon(Icons.badge_outlined),
+                  label: Text(t('جدّدت الرخصة', 'I renewed my licence')),
                 ),
-              ],
-            ),
+              )
+            else if (me.licenseExpiringSoon)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Material(
+                  color: s.errorContainer,
+                  borderRadius: BorderRadius.circular(12),
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.warning_amber, color: s.onErrorContainer),
+                    title: Text(
+                        t('رخصتك بتنتهي ${fmtDay(me.licenseExpiry!)}', 'Your licence expires ${fmtDay(me.licenseExpiry!)}'),
+                        style: TextStyle(color: s.onErrorContainer, fontWeight: FontWeight.w700)),
+                    trailing: TextButton(onPressed: () => renewLicense(context), child: Text(t('جدّدت', 'Renewed'))),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 14),
+            Row(children: [
+              _stat(context, '$todayTrips', t('رحلات النهارده', 'Trips today')),
+              _stat(context, egp(todayNet), t('صافي النهارده', 'Net today')),
+              _stat(context, me.rating == null ? '—' : me.rating!.toStringAsFixed(1), t('تقييمك', 'Rating')),
+            ]),
             const SizedBox(height: 8),
-            TextButton(
-              onPressed: onEarnings,
-              child: const Text('تفاصيل الأرباح والعمولة'),
-            ),
+            Center(child: _BookingsChip(count: bookings, onTap: onBookings)),
+            TextButton(onPressed: onEarnings, child: Text(t('تفاصيل الأرباح والعمولة', 'Earnings & commission'))),
           ]),
         ),
         go,
@@ -446,71 +574,80 @@ class _Offline extends StatelessWidget {
 
 class _OnlineIdle extends StatelessWidget {
   final AppUser me;
-  final int todayTrips;
+  final int bookings;
+  final VoidCallback onBookings;
   final VoidCallback onStop;
-  const _OnlineIdle({
-    required this.me,
-    required this.todayTrips,
-    required this.onStop,
-  });
+  const _OnlineIdle({required this.me, required this.bookings, required this.onBookings, required this.onStop});
   @override
   Widget build(BuildContext context) => _sheet(context, [
-    Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'بتدوّر على طلبات...',
-                style: displayStyle(context, size: 21),
-              ),
-              Text(
-                '${me.vehicle?.label ?? ''} · ${me.carModel ?? ''}',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t('بتدوّر على طلبات...', 'Looking for requests...'), style: displayStyle(context, size: 21)),
+              Text('${me.vehicle?.label ?? ''} · ${me.carModel ?? ''}',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ]),
           ),
-        ),
-        Material(
-          color: Theme.of(context).colorScheme.error,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onStop,
-            child: const SizedBox(
-              width: 58,
-              height: 58,
-              child: Center(
-                child: Text(
-                  'وقف',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
+          Material(
+            color: Theme.of(context).colorScheme.error,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onStop,
+              child: SizedBox(
+                width: 58,
+                height: 58,
+                child: Center(
+                  child: Text(t('وقف', 'Stop'),
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                 ),
               ),
             ),
           ),
+        ]),
+        const SizedBox(height: 12),
+        ClipRRect(borderRadius: BorderRadius.circular(4), child: const LinearProgressIndicator(minHeight: 5)),
+        const SizedBox(height: 10),
+        Text(
+          t('خلي التطبيق مفتوح علشان الطلبات توصلك ومكانك يتحدث.',
+              'Keep the app open so requests reach you and your location stays updated.'),
+          style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
-      ],
-    ),
-    const SizedBox(height: 12),
-    ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: const LinearProgressIndicator(minHeight: 5),
-    ),
-    const SizedBox(height: 10),
-    Text(
-      'خلي التطبيق مفتوح علشان الطلبات توصلك ومكانك يتحدث.',
-      style: TextStyle(
-        fontSize: 13,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        const SizedBox(height: 6),
+        Align(alignment: AlignmentDirectional.centerStart, child: _BookingsChip(count: bookings, onTap: onBookings)),
+      ]);
+}
+
+/// خط "من ← إلى" للسواق.
+Widget _route(BuildContext context, Ride r) {
+  final s = Theme.of(context).colorScheme;
+  return Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+    child: Row(children: [
+      Column(children: [
+        Container(width: 9, height: 9, decoration: BoxDecoration(color: s.onSurface, shape: BoxShape.circle)),
+        Container(width: 2, height: 18, color: s.onSurface),
+        Container(width: 9, height: 9, color: s.onSurface),
+      ]),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(r.pickup.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Text(r.dropoff.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+        ]),
       ),
-    ),
-  ]);
+    ]),
+  );
+}
+
+/// سطر الفلوس اللي السواق هيحصّلها كاش (لو فيها خصم أو رسوم قديمة).
+String _cashNote(Ride r) {
+  final parts = <String>[];
+  if (r.discountUsed > 0) parts.add(t('خصم ${r.discountUsed} على التطبيق', '${r.discountUsed} discount paid by the app'));
+  if (r.feeCarried > 0) parts.add(t('+${r.feeCarried} رسوم إلغاء قديمة', '+${r.feeCarried} old cancellation fee'));
+  return parts.join(' · ');
 }
 
 /// كارت طلب جديد بعداد 15 ثانية. لو الوقت خلص بيختفي من عند السواق.
@@ -534,20 +671,13 @@ class _OfferCard extends StatefulWidget {
   State<_OfferCard> createState() => _OfferCardState();
 }
 
-class _OfferCardState extends State<_OfferCard>
-    with SingleTickerProviderStateMixin {
+class _OfferCardState extends State<_OfferCard> with SingleTickerProviderStateMixin {
   static const _seconds = 15;
-  late final AnimationController _c =
-      AnimationController(
-          vsync: this,
-          duration: const Duration(seconds: _seconds),
-        )
-        ..forward()
-        ..addStatusListener((st) {
-          if (st == AnimationStatus.completed && !widget.accepting) {
-            widget.onSkip();
-          }
-        });
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: _seconds))
+    ..forward()
+    ..addStatusListener((st) {
+      if (st == AnimationStatus.completed && !widget.accepting) widget.onSkip();
+    });
 
   @override
   void dispose() {
@@ -559,183 +689,250 @@ class _OfferCardState extends State<_OfferCard>
   Widget build(BuildContext context) {
     final r = widget.ride;
     final s = Theme.of(context).colorScheme;
-    final trip = r.distanceM > 0
-        ? '${(r.distanceM / 1000).toStringAsFixed(1)} كم'
-        : '';
+    final trip = r.distanceM > 0 ? '${(r.distanceM / 1000).toStringAsFixed(1)} ${t('كم', 'km')}' : '';
     final away = widget.distanceM == null
         ? null
-        : '${(widget.distanceM! / 1000).toStringAsFixed(1)} كم منك';
+        : t('${(widget.distanceM! / 1000).toStringAsFixed(1)} كم منك', '${(widget.distanceM! / 1000).toStringAsFixed(1)} km away');
+    final note = _cashNote(r);
     return _sheet(context, [
-      Row(
-        children: [
-          SizedBox(
-            width: 74,
-            height: 74,
-            child: AnimatedBuilder(
-              animation: _c,
-              builder: (context, _) => Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox(
-                    width: 74,
-                    height: 74,
-                    child: CircularProgressIndicator(
-                      value: 1 - _c.value,
-                      strokeWidth: 6,
-                      backgroundColor: s.surfaceContainerHighest,
-                      color: qafRoyal,
-                    ),
-                  ),
-                  Text(
-                    '${(_seconds * (1 - _c.value)).ceil()}',
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${r.price} ج.م', style: displayStyle(context, size: 30)),
-                Row(
-                  children: [
-                    Icon(
-                      vehicleIcon(r.vehicle),
-                      size: 16,
-                      color: s.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      [
-                        r.vehicle.label,
-                        'كاش',
-                        trip,
-                        ?away,
-                      ].where((x) => x.isNotEmpty).join(' · '),
-                      style: TextStyle(color: s.onSurfaceVariant, fontSize: 13),
-                    ),
-                  ],
+      Row(children: [
+        SizedBox(
+          width: 74,
+          height: 74,
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, _) => Stack(alignment: Alignment.center, children: [
+              SizedBox(
+                width: 74,
+                height: 74,
+                child: CircularProgressIndicator(
+                  value: 1 - _c.value,
+                  strokeWidth: 6,
+                  backgroundColor: s.surfaceContainerHighest,
+                  color: qafRoyal,
                 ),
-              ],
-            ),
+              ),
+              Text('${(_seconds * (1 - _c.value)).ceil()}',
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            ]),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(egp(r.price), style: displayStyle(context, size: 30)),
+            Row(children: [
+              Icon(vehicleIcon(r.vehicle), size: 16, color: s.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  [r.vehicle.label, t('كاش', 'Cash'), trip, ?away].where((x) => x.isNotEmpty).join(' · '),
+                  style: TextStyle(color: s.onSurfaceVariant, fontSize: 13),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 2),
+            Row(children: [
+              Text(t('الراكب', 'Rider'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 13)),
+              const SizedBox(width: 6),
+              ScoreChip(r.riderScore.avg),
+            ]),
+          ]),
+        ),
+      ]),
+      if (note.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(t('تحصّل كاش ${egp(r.toPay)} · $note', 'Collect ${egp(r.toPay)} cash · $note'),
+              style: TextStyle(fontSize: 12.5, color: s.onSurfaceVariant)),
+        ),
       const SizedBox(height: 12),
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: s.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Column(
-              children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: s.onSurface,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                Container(width: 2, height: 18, color: s.onSurface),
-                Container(width: 9, height: 9, color: s.onSurface),
-              ],
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    r.pickup.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    r.dropoff.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      _route(context, r),
       if (widget.more > 0)
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            'و${widget.more} طلب تاني مستني',
-            style: TextStyle(fontSize: 12, color: s.onSurfaceVariant),
-          ),
+          child: Text(t('و${widget.more} طلب تاني مستني', 'and ${widget.more} more waiting'),
+              style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
         ),
       const SizedBox(height: 12),
-      Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-              ),
-              onPressed: widget.accepting ? null : widget.onSkip,
-              child: const Text('رفض'),
-            ),
+      Row(children: [
+        Expanded(
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+            onPressed: widget.accepting ? null : widget.onSkip,
+            child: Text(t('رفض', 'Decline')),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: qafLime,
-                foregroundColor: qafMidnight,
-              ),
-              onPressed: widget.accepting ? null : widget.onAccept,
-              child: Text(widget.accepting ? 'جاري القبول...' : 'قبول'),
-            ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          flex: 2,
+          child: FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: qafLime, foregroundColor: qafMidnight),
+            onPressed: widget.accepting ? null : widget.onAccept,
+            child: Text(widget.accepting ? t('جاري القبول...', 'Accepting...') : t('قبول', 'Accept')),
           ),
-        ],
-      ),
+        ),
+      ]),
     ]);
   }
 }
 
-/// بيجمع أسعار التطبيق ورحلات السواق وتسوياته ويحسب حسابه.
-class LedgerBuilder extends StatelessWidget {
-  final String driverUid;
-  final Widget Function(BuildContext, PriceTable, DriverLedger, List<Ride>)
-  builder;
-  const LedgerBuilder({
-    super.key,
-    required this.driverUid,
-    required this.builder,
+// ======================= الحجوزات =======================
+/// حجوزات السواق: اللي أكّدها، واللي مفتوحة لفئته.
+class DriverBookingsScreen extends StatefulWidget {
+  final AppUser me;
+  final Position? myPos;
+  const DriverBookingsScreen({super.key, required this.me, this.myPos});
+  @override
+  State<DriverBookingsScreen> createState() => _DriverBookingsScreenState();
+}
+
+class _DriverBookingsScreenState extends State<DriverBookingsScreen> {
+  String? _busy;
+  late final Timer _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+    if (mounted) setState(() {});
   });
 
   @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  Future<void> _run(String id, Future<void> Function() f) async {
+    setState(() => _busy = id);
+    try {
+      await f();
+    } catch (_) {
+      if (mounted) showMsg(context, t('محصلش، اتأكد من النت وجرّب تاني', 'Failed. Check your connection and try again'));
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Widget _card(Ride r, {required bool mine}) {
+    final s = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+    final startable = mine && bookingStartable(r, now);
+    final busy = _busy == r.id;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(Icons.event, color: s.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(fmtDayTime(r.scheduledAt ?? now),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            Text(egp(r.price), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          ]),
+          const SizedBox(height: 4),
+          Row(children: [
+            Text('${r.riderName.split(' ').first} · ${r.vehicle.label}', style: TextStyle(color: s.onSurfaceVariant)),
+            const SizedBox(width: 6),
+            ScoreChip(r.riderScore.avg),
+          ]),
+          const SizedBox(height: 8),
+          _route(context, r),
+          const SizedBox(height: 8),
+          if (!mine)
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () => _run(r.id, () async {
+                        final ok = await Repo.instance.bookRide(r.id, widget.me);
+                        if (!ok && mounted) showMsg(context, t('سواق تاني أكّد الحجز ده', 'Another driver booked this'));
+                        if (ok && mounted) {
+                          showMsg(context, t('اتأكد الحجز. هنفكرك قبلها بنص ساعة.', 'Booked. We will remind you 30 minutes before.'));
+                        }
+                      }),
+              child: Text(t('أكّد الحجز', 'Confirm booking')),
+            )
+          else
+            Row(children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(foregroundColor: s.error),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (c) => AlertDialog(
+                              title: Text(t('تعتذر عن الحجز؟', 'Give up this booking?')),
+                              content: Text(t('الحجز هيرجع مفتوح لسواقين تانيين.', 'The booking goes back to other drivers.')),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('لا', 'No'))),
+                                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('أيوه', 'Yes'))),
+                              ],
+                            ),
+                          );
+                          if (ok == true) await _run(r.id, () => Repo.instance.unbookRide(r));
+                        },
+                  child: Text(t('اعتذار', 'Give up')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: busy || !startable
+                      ? null
+                      : () => _run(r.id, () async {
+                            await Repo.instance.startBooked(r);
+                            if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+                          }),
+                  child: Text(startable
+                      ? t('اتحرك للراكب', 'Head to rider')
+                      : t('تقدر تبدأ قبلها بـ 45 دقيقة', 'Start 45 min before')),
+                ),
+              ),
+            ]),
+        ]),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return StreamBuilder<PriceTable>(
-      stream: Repo.instance.watchPrices(),
-      builder: (context, p) => StreamBuilder<List<Ride>>(
-        stream: Repo.instance.watchDriverCompleted(driverUid),
-        builder: (context, r) => StreamBuilder<List<Settlement>>(
-          stream: Repo.instance.watchSettlements(driverUid),
-          builder: (context, st) {
-            final prices = p.data ?? const PriceTable();
-            final rides = r.data ?? const <Ride>[];
-            return builder(
-              context,
-              prices,
-              ledgerOf(rides, st.data ?? const [], prices),
-              rides,
-            );
+    final s = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: Text(t('الحجوزات', 'Bookings'))),
+      body: StreamBuilder<List<Ride>>(
+        stream: Repo.instance.watchMyBookings(),
+        builder: (context, mineSnap) => StreamBuilder<List<Ride>>(
+          stream: Repo.instance.watchScheduledRequests(widget.me.vehicle ?? Vehicle.economy),
+          builder: (context, openSnap) {
+            final mine = mineSnap.data ?? const <Ride>[];
+            final open = openSnap.data ?? const <Ride>[];
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Text(t('حجوزاتي', 'My bookings'), style: displayStyle(context, size: 19)),
+              const SizedBox(height: 8),
+              if (mine.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(t('لسه ماأكدتش أي حجز.', 'You have not confirmed any booking yet.'),
+                      style: TextStyle(color: s.onSurfaceVariant)),
+                ),
+              for (final r in mine) _card(r, mine: true),
+              const SizedBox(height: 8),
+              Text(t('حجوزات مفتوحة لـ ${widget.me.vehicle?.label ?? ''}', 'Open bookings for ${widget.me.vehicle?.label ?? ''}'),
+                  style: displayStyle(context, size: 19)),
+              const SizedBox(height: 8),
+              if (open.isEmpty)
+                Text(t('مفيش حجوزات مفتوحة دلوقتي.', 'No open bookings right now.'),
+                    style: TextStyle(color: s.onSurfaceVariant)),
+              for (final r in open) _card(r, mine: false),
+              const SizedBox(height: 8),
+              Text(
+                t('لو أكدت حجز لازم تلتزم بيه. لو ظرفك اتغير اعتذر بدري علشان سواق تاني ياخده.',
+                    'If you confirm a booking, keep it. If plans change, give it up early so another driver can take it.'),
+                style: TextStyle(fontSize: 12.5, color: s.onSurfaceVariant),
+              ),
+            ]);
           },
         ),
       ),
@@ -743,23 +940,30 @@ class LedgerBuilder extends StatelessWidget {
   }
 }
 
-/// حساب السواق من رحلاته الكاش وتسوياته.
-DriverLedger ledgerOf(
-  List<Ride> rides,
-  List<Settlement> settlements,
-  PriceTable prices,
-) {
-  var collected = 0, commission = 0;
-  for (final r in rides) {
-    collected += r.price;
-    commission += r.commission > 0 ? r.commission : prices.commission(r.price);
+// ======================= الحساب =======================
+/// بيجمع أسعار التطبيق ورحلات السواق وتسوياته ويحسب حسابه.
+class LedgerBuilder extends StatelessWidget {
+  final String driverUid;
+  final Widget Function(BuildContext, PriceTable, DriverLedger, List<Ride>) builder;
+  const LedgerBuilder({super.key, required this.driverUid, required this.builder});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<PriceTable>(
+      stream: Repo.instance.watchPrices(),
+      builder: (context, p) => StreamBuilder<List<Ride>>(
+        stream: Repo.instance.watchDriverRides(driverUid),
+        builder: (context, r) => StreamBuilder<List<Settlement>>(
+          stream: Repo.instance.watchSettlements(driverUid),
+          builder: (context, st) {
+            final prices = p.data ?? const PriceTable();
+            final rides = r.data ?? const <Ride>[];
+            return builder(context, prices, ledgerFrom(driverUid, rides, st.data ?? const []), rides);
+          },
+        ),
+      ),
+    );
   }
-  return DriverLedger(
-    trips: rides.length,
-    collected: collected,
-    commission: commission,
-    settled: settlements.fold(0, (a, x) => a + x.amount),
-  );
 }
 
 /// أرباح السواق: النهارده، الأسبوع، واللي عليه للتطبيق.
@@ -767,81 +971,79 @@ class EarningsCard extends StatelessWidget {
   final PriceTable prices;
   final DriverLedger ledger;
   final List<Ride> rides;
-  const EarningsCard({
-    super.key,
-    required this.prices,
-    required this.ledger,
-    required this.rides,
-  });
+  const EarningsCard({super.key, required this.prices, required this.ledger, required this.rides});
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
+    final txt = Theme.of(context).textTheme;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final week = today.subtract(const Duration(days: 6));
-    int net(Iterable<Ride> rs) => rs.fold(
-      0,
-      (a, r) =>
-          a +
-          r.price -
-          (r.commission > 0 ? r.commission : prices.commission(r.price)),
-    );
-    final todayRides = rides.where((r) => (r.createdAt ?? now).isAfter(today));
-    final weekRides = rides.where((r) => (r.createdAt ?? now).isAfter(week));
+    DateTime at(Ride r) => r.completedAt ?? r.createdAt ?? now;
+    int net(Iterable<Ride> rs) => rs.fold(0, (a, r) => a + driverNet(r));
+    int trips(Iterable<Ride> rs) => rs.where((r) => r.status == RideStatus.completed).length;
+    final todayRides = rides.where((r) => at(r).isAfter(today));
+    final weekRides = rides.where((r) => at(r).isAfter(week));
     Widget box(String label, String value, {Color? color}) => Expanded(
-      child: Card(
-        color: color,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: t.labelMedium),
-              Text(
-                value,
-                style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ],
+          child: Card(
+            color: color,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: txt.labelMedium),
+                Text(value, style: txt.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              ]),
+            ),
           ),
+        );
+    final owed = ledger.owed;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        box(t('النهارده (${trips(todayRides)} رحلة)', 'Today (${trips(todayRides)} trips)'), egp(net(todayRides))),
+        box(t('آخر 7 أيام (${trips(weekRides)})', 'Last 7 days (${trips(weekRides)})'), egp(net(weekRides))),
+      ]),
+      Row(children: [
+        box(
+          owed >= 0 ? t('عليك للتطبيق', 'You owe the app') : t('ليك عند التطبيق', 'The app owes you'),
+          egp(owed.abs()),
+          color: owed > prices.debtLimit * 0.8 ? Theme.of(context).colorScheme.errorContainer : null,
+        ),
+        box(t('سدّدت', 'Settled'), egp(ledger.settled)),
+      ]),
+      if (ledger.discounts > 0 || ledger.feeCredits > 0 || ledger.feesCollected > 0)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          child: Text(
+            [
+              if (ledger.discounts > 0)
+                t('خصومات اتخصمت من عمولتك: ${ledger.discounts} ج', 'Discounts credited to you: EGP ${ledger.discounts}'),
+              if (ledger.feeCredits > 0)
+                t('رسوم إلغاء ليك: ${ledger.feeCredits} ج', 'Cancellation fees for you: EGP ${ledger.feeCredits}'),
+              if (ledger.feesCollected > 0)
+                t('رسوم حصّلتها لسواقين تانيين: ${ledger.feesCollected} ج',
+                    'Fees you collected for other drivers: EGP ${ledger.feesCollected}'),
+            ].join('\n'),
+            style: txt.bodySmall,
+          ),
+        ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Text(
+          t(
+              'العمولة ${prices.commissionPercent}% من كل رحلة كاش. الخصومات على التطبيق وبتتخصم من اللي عليك. '
+                  'لو اللي عليك عدّى ${prices.debtLimit} جنيه هتتوقف عن استقبال الطلبات لحد ما تسدّد.',
+              'Commission is ${prices.commissionPercent}% of each cash trip. Discounts are paid by the app and deducted from what you owe. '
+                  'If you owe more than EGP ${prices.debtLimit} you stop receiving requests until you settle.'),
+          style: txt.bodySmall,
         ),
       ),
-    );
-    return Column(
-      children: [
-        Row(
-          children: [
-            box('النهارده (${todayRides.length} رحلة)', '${net(todayRides)} ج'),
-            box('آخر 7 أيام (${weekRides.length})', '${net(weekRides)} ج'),
-          ],
-        ),
-        Row(
-          children: [
-            box(
-              'عليك للتطبيق',
-              '${ledger.owed} ج',
-              color: ledger.owed > prices.debtLimit * 0.8
-                  ? Theme.of(context).colorScheme.errorContainer
-                  : null,
-            ),
-            box('سدّدت', '${ledger.settled} ج'),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'العمولة ${prices.commissionPercent}% من كل رحلة كاش. '
-            'لو اللي عليك عدّى ${prices.debtLimit} جنيه هتتوقف عن استقبال الطلبات لحد ما تسدّد.',
-            style: t.bodySmall,
-          ),
-        ),
-      ],
-    );
+    ]);
   }
 }
 
 // ======================= أثناء الرحلة =======================
-/// شاشة السواق أثناء الرحلة. بتبعت موقعه كل ما يتحرك علشان الراكب يتابعه.
+/// شاشة السواق أثناء الرحلة. بتبعت موقعه كل ما يتحرك علشان الراكب يتابعه،
+/// وبتحسب المسافة الفعلية وهي ماشية علشان السعر النهائي.
 class DriverRideScreen extends StatefulWidget {
   final Ride ride;
   const DriverRideScreen({super.key, required this.ride});
@@ -853,20 +1055,27 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
   StreamSubscription<Position>? _sub;
   LatLng? _me;
   bool _busy = false;
+  double _meters = 0;
+  Timer? _tick;
 
   @override
   void initState() {
     super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted && widget.ride.status == RideStatus.arrived) setState(() {});
+    });
     if (Repo.instance.isDemo) return; // في العرض العربية بتتحرك لوحدها
     _sub = LocationService.track().listen((p) {
-      setState(() => _me = LatLng(p.latitude, p.longitude));
+      final here = LatLng(p.latitude, p.longitude);
+      final prev = _me;
+      // المسافة الفعلية بتتحسب بس والراكب راكب، ونهمل القفزات الغريبة في الـ GPS.
+      if (prev != null && widget.ride.status == RideStatus.ongoing) {
+        final d = distanceMeters(prev.latitude, prev.longitude, here.latitude, here.longitude);
+        if (d < 500) _meters += d;
+      }
+      setState(() => _me = here);
       Repo.instance
-          .updateDriverLocation(
-            widget.ride.id,
-            p.latitude,
-            p.longitude,
-            shareToken: widget.ride.shareToken,
-          )
+          .updateDriverLocation(widget.ride.id, p.latitude, p.longitude, shareToken: widget.ride.shareToken)
           .catchError((_) {});
     });
   }
@@ -874,74 +1083,85 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
   @override
   void dispose() {
     _sub?.cancel();
+    _tick?.cancel();
     super.dispose();
   }
 
-  Future<void> _set(RideStatus s) async {
-    if (s == RideStatus.cancelled) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('تلغي الرحلة؟'),
-          content: const Text('الراكب هيرجع يدوّر على سواق تاني.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('لا'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('أيوه، ألغي'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
+  Future<void> _run(Future<void> Function() f) async {
     setState(() => _busy = true);
     try {
-      await Repo.instance.setRideStatus(
-        widget.ride.id,
-        s,
-        shareToken: widget.ride.shareToken,
-      );
+      await f();
     } catch (_) {
-      if (mounted) showMsg(context, 'محصلش، اتأكد من النت');
+      if (mounted) showMsg(context, t('محصلش، اتأكد من النت', 'Failed, check your connection'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _next(RideStatus next) async {
+    final r = widget.ride;
+    if (next == RideStatus.completed) {
+      await _run(() => Repo.instance.completeRide(r, _meters.round()));
+    } else {
+      await _run(() => Repo.instance.setRideStatus(r.id, next, shareToken: r.shareToken));
+    }
+  }
+
+  Future<void> _cancel({required bool noShow}) async {
+    final r = widget.ride;
+    PriceTable prices = const PriceTable();
+    try {
+      prices = await Repo.instance.watchPrices().first;
+    } catch (_) {}
+    final fee = noShow ? cancelFeeFor(r, Actor.driver, prices, DateTime.now()) : 0;
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(noShow ? t('الراكب مجاش؟', 'Rider did not show up?') : t('تلغي الرحلة؟', 'Cancel this trip?')),
+        content: Text(noShow
+            ? t('هنلغي الرحلة${fee > 0 ? '، و$fee ج رسوم الإلغاء هتتحسب لك في حسابك' : ''}.',
+                'We will cancel the trip${fee > 0 ? ' and credit you the EGP $fee cancellation fee' : ''}.')
+            : t('الطلب هيتلغي عند الراكب ويطلب تاني. الإلغاء الكتير بيأثر على حسابك.',
+                'The rider will need to request again. Frequent cancelling affects your account.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('لا', 'No'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('أيوه، ألغي', 'Yes, cancel'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _run(() => Repo.instance.cancelRide(r, by: Actor.driver, fee: fee));
   }
 
   @override
   Widget build(BuildContext context) {
     final r = widget.ride;
     final s = Theme.of(context).colorScheme;
-    final car =
-        _me ??
-        (r.driverLat == null ? null : LatLng(r.driverLat!, r.driverLng!));
+    final now = DateTime.now();
+    final car = _me ?? (r.driverLat == null ? null : LatLng(r.driverLat!, r.driverLng!));
     final goingTo = r.status == RideStatus.ongoing ? r.dropoff : r.pickup;
-    final eta = car == null
-        ? null
-        : Routing.estimate(car, LatLng(goingTo.lat, goingTo.lng)).minutes;
+    final eta = car == null ? null : Routing.estimate(car, LatLng(goingTo.lat, goingTo.lng)).minutes;
+    final waited = r.arrivedAt == null ? 0 : now.difference(r.arrivedAt!).inMinutes;
     final (title, sub, button, next) = switch (r.status) {
       RideStatus.accepted => (
-        'رايح للراكب',
-        'استلم من ${r.pickup.name}',
-        'وصلت مكان الراكب',
-        RideStatus.arrived,
-      ),
+          t('رايح للراكب', 'Heading to rider'),
+          t('استلم من ${r.pickup.name}', 'Pick up at ${r.pickup.name}'),
+          t('وصلت مكان الراكب', 'I have arrived'),
+          RideStatus.arrived,
+        ),
       RideStatus.arrived => (
-        'مستني الراكب',
-        'أول ما يركب ابدأ الرحلة',
-        'الراكب ركب، ابدأ الرحلة',
-        RideStatus.ongoing,
-      ),
+          t('مستني الراكب', 'Waiting for rider'),
+          t('مستني من $waited دقيقة · أول ما يركب ابدأ الرحلة', 'Waiting $waited min · start when they get in'),
+          t('الراكب ركب، ابدأ الرحلة', 'Rider is in, start trip'),
+          RideStatus.ongoing,
+        ),
       _ => (
-        'في الطريق لـ ${r.dropoff.name}',
-        'هتاخد ${r.price} ج.م كاش',
-        'وصلنا، إنهاء الرحلة',
-        RideStatus.completed,
-      ),
+          t('في الطريق لـ ${r.dropoff.name}', 'Heading to ${r.dropoff.name}'),
+          t('حوالي ${egp(r.toPay)} كاش · السعر النهائي بالمسافة والوقت', 'About ${egp(r.toPay)} cash · final fare by distance & time'),
+          t('وصلنا، إنهاء الرحلة', 'Arrived, end trip'),
+          RideStatus.completed,
+        ),
     };
     final buttonColor = switch (next) {
       RideStatus.ongoing => qafLime,
@@ -949,6 +1169,7 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
       _ => qafMidnight,
     };
     final first = r.riderName.split(' ').first;
+    final note = _cashNote(r);
     return Scaffold(
       body: Stack(
         children: [
@@ -970,22 +1191,14 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
               child: InkWell(
                 customBorder: const StadiumBorder(),
                 onTap: () => openNavigation(goingTo.lat, goingTo.lng),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.navigation, color: qafLime, size: 20),
-                      SizedBox(width: 6),
-                      Text(
-                        'الملاحة',
-                        style: TextStyle(
-                          color: qafIvory,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.navigation, color: qafLime, size: 20),
+                    const SizedBox(width: 6),
+                    Text(t('الملاحة', 'Navigate'),
+                        style: const TextStyle(color: qafIvory, fontWeight: FontWeight.w700)),
+                  ]),
                 ),
               ),
             ),
@@ -994,128 +1207,192 @@ class _DriverRideScreenState extends State<DriverRideScreen> {
             alignment: Alignment.bottomCenter,
             child: _sheet(context, [
               const SheetHandle(),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: displayStyle(context, size: 22)),
-                        Text(sub, style: TextStyle(color: s.onSurfaceVariant)),
-                      ],
-                    ),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: displayStyle(context, size: 22)),
+                    Text(sub, style: TextStyle(color: s.onSurfaceVariant)),
+                  ]),
+                ),
+                if (eta != null && r.status != RideStatus.arrived)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: qafMidnight, borderRadius: BorderRadius.circular(12)),
+                    child: Column(children: [
+                      Text('$eta',
+                          style: const TextStyle(color: qafLime, fontSize: 20, fontWeight: FontWeight.w800, height: 1.1)),
+                      Text(t('دقيقة', 'min'), style: const TextStyle(color: qafIvory, fontSize: 11)),
+                    ]),
                   ),
-                  if (eta != null && r.status != RideStatus.arrived)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: qafMidnight,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        children: [
-                          Text(
-                            '$eta',
-                            style: const TextStyle(
-                              color: qafLime,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              height: 1.1,
-                            ),
-                          ),
-                          const Text(
-                            'دقيقة',
-                            style: TextStyle(color: qafIvory, fontSize: 11),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
+              ]),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: s.surfaceContainerHighest,
-                    child: Text(
-                      first.isEmpty ? '؟' : first.characters.first,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: s.onSurface,
+              Row(children: [
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: s.surfaceContainerHighest,
+                  child: Text(first.isEmpty ? '?' : first.characters.first,
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: s.onSurface)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Flexible(
+                        child: Text(r.riderName,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          r.riderName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                        Text(
-                          '${r.vehicle.label} · ${r.price} ج.م كاش',
-                          style: TextStyle(
-                            color: s.onSurfaceVariant,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton.filledTonal(
-                    tooltip: 'رسالة',
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ChatScreen(
-                          rideId: r.id,
-                          otherName: first,
-                          quickReplies: ChatScreen.driverReplies,
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(Icons.chat_bubble_outline),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    tooltip: 'اتصال',
-                    onPressed: () => callNumber(context, r.riderPhone),
-                    icon: const Icon(Icons.call),
-                  ),
-                ],
-              ),
+                      const SizedBox(width: 6),
+                      ScoreChip(r.riderScore.avg),
+                    ]),
+                    Text('${r.vehicle.label} · ${egp(r.toPay)} ${t('كاش', 'cash')}',
+                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 13)),
+                  ]),
+                ),
+                IconButton.filledTonal(
+                  tooltip: t('رسالة', 'Message'),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) =>
+                          ChatScreen(rideId: r.id, otherName: first, quickReplies: ChatScreen.driverReplies))),
+                  icon: const Icon(Icons.chat_bubble_outline),
+                ),
+                const SizedBox(width: 4),
+                IconButton.filledTonal(
+                  tooltip: t('اتصال', 'Call'),
+                  onPressed: () => callNumber(context, r.riderPhone),
+                  icon: const Icon(Icons.call),
+                ),
+              ]),
+              if (note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(note, style: TextStyle(fontSize: 12.5, color: s.onSurfaceVariant)),
+                ),
               const SizedBox(height: 14),
               FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: buttonColor,
-                  foregroundColor: buttonColor == qafLime
-                      ? qafMidnight
-                      : Colors.white,
+                  foregroundColor: buttonColor == qafLime ? qafMidnight : Colors.white,
                   minimumSize: const Size.fromHeight(58),
                 ),
-                onPressed: _busy ? null : () => _set(next),
+                onPressed: _busy ? null : () => _next(next),
                 child: Text(button, style: const TextStyle(fontSize: 18)),
               ),
               if (r.status == RideStatus.accepted)
                 TextButton(
                   style: TextButton.styleFrom(foregroundColor: s.error),
-                  onPressed: _busy ? null : () => _set(RideStatus.cancelled),
-                  child: const Text('مش هقدر أوصل، إلغاء'),
+                  onPressed: _busy ? null : () => _cancel(noShow: false),
+                  child: Text(t('مش هقدر أوصل، إلغاء', 'I cannot make it, cancel')),
+                ),
+              if (r.status == RideStatus.arrived)
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: s.error),
+                  onPressed: _busy || !driverMayCancelNoShow(r, now) ? null : () => _cancel(noShow: true),
+                  child: Text(driverMayCancelNoShow(r, now)
+                      ? t('الراكب مجاش، إلغاء', 'Rider no-show, cancel')
+                      : t('تقدر تلغي لو الراكب مجاش بعد ${PriceTable.noShowMinutes} دقايق',
+                          'You can cancel for a no-show after ${PriceTable.noShowMinutes} minutes')),
                 ),
             ]),
           ),
         ],
       ),
+    );
+  }
+}
+
+// ======================= بعد الرحلة =======================
+/// السواق بيشوف الحساب النهائي ويقيّم الراكب.
+class RateRiderScreen extends StatefulWidget {
+  final String rideId;
+  final VoidCallback onClose;
+  const RateRiderScreen({super.key, required this.rideId, required this.onClose});
+  @override
+  State<RateRiderScreen> createState() => _RateRiderScreenState();
+}
+
+class _RateRiderScreenState extends State<RateRiderScreen> {
+  int _stars = 0;
+  bool _busy = false;
+
+  Future<void> _finish(Ride r) async {
+    setState(() => _busy = true);
+    if (_stars > 0) {
+      try {
+        await Repo.instance.rateRider(r, _stars);
+      } catch (_) {/* التقييم مش أساسي */}
+    }
+    widget.onClose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return StreamBuilder<Ride?>(
+      stream: Repo.instance.watchRide(widget.rideId),
+      builder: (context, snap) {
+        final r = snap.data;
+        if (r == null) return const LoadingScreen();
+        if (r.status != RideStatus.completed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => widget.onClose());
+          return const LoadingScreen();
+        }
+        final first = r.riderName.split(' ').first;
+        return Scaffold(
+          body: SafeArea(
+            child: ListView(padding: const EdgeInsets.all(24), children: [
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: const BoxDecoration(color: qafLime, shape: BoxShape.circle),
+                  child: const Icon(Icons.check, size: 42, color: qafMidnight),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(t('الرحلة خلصت', 'Trip completed'), textAlign: TextAlign.center, style: displayStyle(context)),
+              Text(egp(r.toPay),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 44, fontWeight: FontWeight.w800, color: s.primary)),
+              Text(t('حصّل المبلغ ده كاش من $first', 'Collect this in cash from $first'),
+                  textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
+              const SizedBox(height: 14),
+              FareBreakdown(ride: r),
+              const SizedBox(height: 24),
+              Text(t('الراكب كان عامل إزاي؟', 'How was the rider?'),
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                textDirection: TextDirection.ltr,
+                children: List.generate(
+                  5,
+                  (i) => IconButton(
+                    iconSize: 44,
+                    tooltip: '${i + 1}',
+                    onPressed: () => setState(() => _stars = i + 1),
+                    icon: Icon(i < _stars ? Icons.star_rounded : Icons.star_outline_rounded,
+                        color: i < _stars ? const Color(0xFFE8B300) : s.outline),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: _busy ? null : () => _finish(r),
+                child: Text(_stars == 0 ? t('تم', 'Done') : t('ابعت التقييم', 'Submit rating')),
+              ),
+              TextButton.icon(
+                onPressed: () => reportProblem(
+                    context, AppUser(uid: r.driverId ?? '', name: r.driverName ?? '', phone: r.driverPhone ?? '', role: Role.driver),
+                    rideId: r.id),
+                icon: const Icon(Icons.flag_outlined),
+                label: Text(t('بلّغ عن مشكلة مع الراكب', 'Report a problem with the rider')),
+              ),
+            ]),
+          ),
+        );
+      },
     );
   }
 }
