@@ -3,6 +3,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:mishwar_mayo/core/models.dart';
 import 'package:mishwar_mayo/core/pricing.dart';
 import 'package:mishwar_mayo/core/zones.dart';
+import 'package:mishwar_mayo/data/repo.dart';
 import 'package:mishwar_mayo/data/routing.dart';
 import 'package:mishwar_mayo/ui/auth/phone_login.dart';
 
@@ -153,6 +154,128 @@ void main() {
       for (final s in ['0101234567', '01312345678', '12345', '']) {
         expect(normalizeEgyptPhone(s), isNull, reason: s);
       }
+    });
+  });
+
+  group('مزايا 1.2', () {
+    const spot = Spot('x', 29.83, 31.36);
+    Ride ride({
+      RideStatus status = RideStatus.ongoing,
+      int price = 30,
+      int distanceM = 4000,
+      DateTime? acceptedAt,
+      DateTime? arrivedAt,
+      DateTime? ongoingAt,
+      int discount = 0,
+      int feeCarried = 0,
+      int? finalPrice,
+      int cancelFee = 0,
+      String? driverId = 'd1',
+    }) =>
+        Ride(
+          id: 'r',
+          riderId: 'u1',
+          riderName: 'أحمد',
+          riderPhone: '+201000000000',
+          driverId: driverId,
+          vehicle: Vehicle.economy,
+          pickup: spot,
+          dropoff: spot,
+          price: price,
+          distanceM: distanceM,
+          status: status,
+          acceptedAt: acceptedAt,
+          arrivedAt: arrivedAt,
+          ongoingAt: ongoingAt,
+          fare: PriceTable.defaults[Vehicle.economy],
+          discount: discount,
+          feeCarried: feeCarried,
+          finalPrice: finalPrice,
+          cancelFee: cancelFee,
+        );
+
+    test('السعر النهائي مايزيدش عن مرة ونص التقديري', () {
+      const f = Fare(10, 4, 0.5, 20);
+      expect(PriceTable.finalPrice(f, 30, 4000, 600), 31); // 10 + 16 + 5
+      expect(PriceTable.finalPrice(f, 30, 20000, 3600), 45); // سقف 1.5×
+      expect(PriceTable.finalPrice(f, 30, 500, 60), 20); // أقل سعر
+    });
+
+    test('حساب المسافة الفعلية: الـ GPS لو قليل أوي نستخدم التقديري', () {
+      final now = DateTime(2026, 1, 1, 10, 10);
+      final r = ride(ongoingAt: DateTime(2026, 1, 1, 10, 0));
+      expect(settleFare(r, 5000, now).meters, 5000);
+      expect(settleFare(r, 1000, now).meters, 4000);
+      expect(settleFare(r, 5000, now).seconds, 600);
+    });
+
+    test('الكوبونات', () {
+      final c = Coupon(code: 'MAYO10', percent: true, value: 10, maxDiscount: 15, maxUses: 5, expiresAt: DateTime(2100));
+      expect(c.discountFor(100), 10);
+      expect(c.discountFor(300), 15);
+      final f = Coupon(code: 'FIX50', percent: false, value: 50, maxUses: 5, expiresAt: DateTime(2100));
+      expect(f.discountFor(30), 30); // الخصم مايعديش الأجرة
+      expect(Coupon(code: 'OLD1', percent: true, value: 10, maxUses: 5, expiresAt: DateTime(2000)).usable, isFalse);
+      expect(Coupon(code: 'FULL', percent: true, value: 10, maxUses: 5, used: 5, expiresAt: DateTime(2100)).usable, isFalse);
+      expect(Coupon.codePattern.hasMatch('mayo'), isFalse);
+    });
+
+    test('رسوم الإلغاء', () {
+      const p = PriceTable();
+      final now = DateTime(2026, 1, 1, 10, 10);
+      expect(cancelFeeFor(ride(status: RideStatus.searching), Actor.rider, p, now), 0);
+      expect(cancelFeeFor(ride(status: RideStatus.accepted, acceptedAt: now.subtract(const Duration(minutes: 1))), Actor.rider, p, now), 0);
+      expect(cancelFeeFor(ride(status: RideStatus.accepted, acceptedAt: now.subtract(const Duration(minutes: 3))), Actor.rider, p, now), 10);
+      expect(cancelFeeFor(ride(status: RideStatus.arrived), Actor.rider, p, now), 10);
+      expect(cancelFeeFor(ride(status: RideStatus.arrived), Actor.driver, p, now), 10);
+      expect(cancelFeeFor(ride(status: RideStatus.accepted), Actor.driver, p, now), 0);
+      expect(cancelFeeFor(ride(status: RideStatus.arrived), Actor.rider, p.copyWith(cancelFee: 0), now), 0);
+      expect(driverMayCancelNoShow(ride(status: RideStatus.arrived, arrivedAt: now.subtract(const Duration(minutes: 4))), now), isFalse);
+      expect(driverMayCancelNoShow(ride(status: RideStatus.arrived, arrivedAt: now.subtract(const Duration(minutes: 6))), now), isTrue);
+    });
+
+    test('مكافأة الدعوة: اللي دعا ياخدها بعد ما صاحبه يستخدم بتاعته', () {
+      const r = Referral(inviteeUid: 'new', inviter: 'old');
+      expect(r.rewardFor('new')?.side, 'invitee');
+      expect(r.rewardFor('old'), isNull);
+      const used = Referral(inviteeUid: 'new', inviter: 'old', inviteeUsed: true);
+      expect(used.rewardFor('new'), isNull);
+      expect(used.rewardFor('old')?.side, 'inviter');
+      expect(referralRewardFor('old', const [used, r]), isNotNull);
+    });
+
+    test('حساب السواق بالخصومات والرسوم', () {
+      final rides = [
+        ride(status: RideStatus.completed, price: 30, finalPrice: 40, discount: 10, feeCarried: 5),
+        ride(status: RideStatus.cancelled, cancelFee: 10),
+        ride(status: RideStatus.completed, driverId: 'someone-else', price: 100),
+      ];
+      final l = ledgerFrom('d1', rides, const []);
+      expect(l.trips, 1);
+      expect(l.collected, 35); // 40 - 10 + 5
+      expect(l.commission, 0); // مفيش عمولة نهائية في البيانات دي
+      // اللي عليه = عمولة + رسوم حصّلها - خصومات - رسوم ليه
+      expect(l.owed, 0 + 5 - 10 - 10);
+      expect(l.net, 35 - 0 - 5 + 10 + 10);
+    });
+
+    test('منطقة الخدمة', () {
+      const a = ServiceArea(29.8319, 31.3600, 6000);
+      expect(a.contains(29.8319, 31.3600), isTrue);
+      expect(a.contains(29.95, 31.36), isFalse);
+      expect(ServiceArea.fromMap({'lat': 'x'}).radiusM, ServiceArea.city.radiusM);
+    });
+
+    test('الحجوزات', () {
+      final now = DateTime(2026, 1, 1, 10, 0);
+      Ride at(DateTime d, RideStatus s) => Ride(
+          id: 'b', riderId: 'u', riderName: 'a', riderPhone: 'p', vehicle: Vehicle.economy,
+          pickup: spot, dropoff: spot, price: 20, status: s, scheduledAt: d);
+      expect(scheduledDue(at(now.add(const Duration(minutes: 30)), RideStatus.scheduled), now), isFalse);
+      expect(scheduledDue(at(now.add(const Duration(minutes: 10)), RideStatus.scheduled), now), isTrue);
+      expect(scheduledDue(at(now.add(const Duration(minutes: 10)), RideStatus.booked), now), isFalse);
+      expect(bookingStartable(at(now.add(const Duration(minutes: 40)), RideStatus.booked), now), isTrue);
+      expect(bookingStartable(at(now.add(const Duration(hours: 2)), RideStatus.booked), now), isFalse);
     });
   });
 }
