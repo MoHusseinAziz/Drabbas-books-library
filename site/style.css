@@ -17,8 +17,8 @@ html.en [lang=ar], html:not(.en) [lang=en] { display: none !important; }
 
 header.top { position: sticky; top: 0; z-index: 2; background: var(--midnight); color: #fff; }
 header.top .in { max-width: 980px; margin: auto; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
-.logo { font-weight: 700; font-size: 24px; color: #fff; text-decoration: none; display: flex; align-items: center; gap: 6px; }
-.logo i { width: 9px; height: 9px; border-radius: 50%; background: var(--lime); display: inline-block; }
+.logo { font-weight: 700; font-size: 20px; color: #fff; text-decoration: none; display: flex; align-items: center; gap: 10px; }
+.logo img { height: 35px; width: auto; display: block; }
 header.top nav { margin-inline-start: auto; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 header.top nav a { color: #dcdcf5; text-decoration: none; font-size: 15px; }
 .lang { background: none; border: 1px solid #ffffff55; color: #fff; border-radius: 99px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; }
