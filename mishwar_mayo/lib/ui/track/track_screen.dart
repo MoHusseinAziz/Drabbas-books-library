@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../data/repo.dart';
+import '../common/brand.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
 
@@ -27,12 +28,15 @@ class TrackScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: preview,
+        backgroundColor: qafMidnight,
+        foregroundColor: Colors.white,
+        toolbarHeight: 64,
+        flexibleSpace: CustomPaint(painter: CityPatternPainter(rtl: !isEnglish)),
         title: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(t('مشوار', 'Mishwar'), style: TextStyle(fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.primary)),
-          const SizedBox(width: 4),
-          const CircleAvatar(radius: 4, backgroundColor: qafLime),
-          const SizedBox(width: 10),
-          Text(t('متابعة رحلة', 'Trip tracking')),
+          const BrandMark(size: 22),
+          const SizedBox(width: 12),
+          Text(t('متابعة رحلة', 'Trip tracking'),
+              style: const TextStyle(fontFamily: 'PlexArabic', color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
         ]),
       ),
       body: StreamBuilder<SharedTrip?>(

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../data/repo.dart';
+import 'brand.dart';
 import 'theme.dart';
 
 /// الشات بين الراكب والسواق. بيشتغل بس أثناء الرحلة، ومن غير ما حد يشوف
@@ -55,7 +56,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final s = Theme.of(context).colorScheme;
     final me = Repo.instance.uid;
     return Scaffold(
-      appBar: AppBar(title: Text(t('رسايل مع ${widget.otherName}', 'Chat with ${widget.otherName}'))),
+      appBar: BrandAppBar(title: widget.otherName, subtitle: t('رسايل الرحلة', 'Trip messages')),
       body: StreamBuilder<Ride?>(
         stream: Repo.instance.watchRide(widget.rideId),
         builder: (context, rideSnap) {

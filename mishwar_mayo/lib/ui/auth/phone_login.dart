@@ -176,7 +176,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
             : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Text(label, style: const TextStyle(fontSize: 17)),
                 const SizedBox(width: 8),
-                Icon(isEnglish ? Icons.arrow_forward : Icons.arrow_back, size: 20),
+                const Icon(Icons.arrow_forward, size: 20),
               ]),
       );
 
@@ -314,7 +314,7 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
                     _webConfirm = null;
                     _timer?.cancel();
                   }),
-          icon: Icon(isEnglish ? Icons.arrow_back : Icons.arrow_forward, size: 18),
+          icon: const Icon(Icons.arrow_back, size: 18),
           label: Text(t('غيّر الرقم', 'Change number')),
         ),
       ),

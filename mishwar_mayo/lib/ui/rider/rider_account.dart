@@ -4,6 +4,7 @@ import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../core/pricing.dart';
 import '../../data/repo.dart';
+import '../common/brand.dart';
 import '../common/theme.dart';
 import 'ride_tracking.dart' show FareBreakdown;
 
@@ -15,89 +16,136 @@ class RiderAccountScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    Widget item(IconData icon, String title, {String? sub, Color? color, VoidCallback? onTap}) => ListTile(
-          leading: CircleAvatar(
-              backgroundColor: s.surfaceContainerHighest, child: Icon(icon, color: color ?? s.onSurface, size: 20)),
-          title: Text(title, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
-          subtitle: sub == null ? null : Text(sub),
-          trailing: Icon(isEnglish ? Icons.chevron_right : Icons.chevron_left),
-          onTap: onTap,
-        );
+    final stats = me.riderStats;
     return Scaffold(
-      appBar: AppBar(title: Text(t('حسابي', 'Account'))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(18)),
-            child: Row(children: [
-              CircleAvatar(
-                radius: 32,
-                backgroundColor: qafMidnight,
-                child: Text(me.name.isEmpty ? '؟' : me.name.characters.first,
-                    style: const TextStyle(color: qafLime, fontSize: 26, fontWeight: FontWeight.w700)),
+      body: ListView(padding: EdgeInsets.zero, children: [
+        BrandHeader(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text(t('حسابي', 'Account'),
+                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
+              const Spacer(),
+              const LangButton(color: Colors.white),
+            ]),
+            const SizedBox(height: 16),
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: qafLime, width: 2)),
+                child: InitialAvatar(me.name, radius: 32, onDark: true),
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(me.name, style: displayStyle(context, size: 22)),
-                  Text(me.phone, textDirection: TextDirection.ltr, style: TextStyle(color: s.onSurfaceVariant)),
-                  const SizedBox(height: 4),
-                  Row(children: [
-                    ScoreChip(me.riderStats.avg),
-                    const SizedBox(width: 6),
-                    Text(t('تقييمك من السواقين', 'Your rating from drivers'),
-                        style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
-                  ]),
+                  Text(me.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w700)),
+                  Text(me.phone,
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(color: Colors.white.withValues(alpha: .7), fontSize: 14)),
                 ]),
               ),
             ]),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(18)),
-            child: Column(children: [
-              item(Icons.home_outlined, t('البيت', 'Home'), sub: me.saved['home']?.name ?? t('لسه متحفظش', 'Not saved yet'),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(
+                child: StatTile(
+                  dark: true,
+                  icon: Icons.star_rounded,
+                  value: stats.avg == null ? t('جديد', 'New') : stats.avg!.toStringAsFixed(1),
+                  label: t('تقييمك من السواقين', 'Your rating from drivers'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatTile(
+                  dark: true,
+                  icon: Icons.payments_outlined,
+                  value: t('كاش', 'Cash'),
+                  label: t('طريقة الدفع', 'Payment method'),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (me.owedFee > 0) ...[
+              MenuGroup(children: [
+                MenuRow(
+                  icon: Icons.receipt_long,
+                  title: t('رسوم إلغاء عليك', 'Cancellation fee due'),
+                  subtitle: t('${me.owedFee} ج، بتتدفع مع مشوارك الجاي', 'EGP ${me.owedFee}, paid with your next trip'),
+                  color: s.error,
+                  onTap: () => showMsg(context, t('الرسوم بتتضاف لسعر مشوارك الجاي وتدفعها كاش للسواق.',
+                      'The fee is added to your next trip and paid in cash to the driver.')),
+                ),
+              ]),
+              const SizedBox(height: 18),
+            ],
+            MenuGroup(title: t('أماكنك', 'Your places'), children: [
+              MenuRow(
+                  icon: Icons.home_rounded,
+                  title: t('البيت', 'Home'),
+                  subtitle: me.saved['home']?.name ?? t('لسه متحفظش', 'Not saved yet'),
                   onTap: () => showMsg(context, t('احفظ البيت من الصفحة الرئيسية', 'Save your home from the home screen'))),
-              item(Icons.work_outline, t('الشغل', 'Work'), sub: me.saved['work']?.name ?? t('لسه متحفظش', 'Not saved yet'),
-                  onTap: () => showMsg(context, t('احفظ الشغل من الصفحة الرئيسية', 'Save your work place from the home screen'))),
-              if (me.owedFee > 0)
-                item(Icons.receipt_long, t('رسوم إلغاء عليك', 'Cancellation fee due'),
-                    sub: t('${me.owedFee} ج، بتتدفع مع مشوارك الجاي', 'EGP ${me.owedFee}, paid with your next trip'),
-                    color: s.error,
-                    onTap: () => showMsg(context, t('الرسوم بتتضاف لسعر مشوارك الجاي وتدفعها كاش للسواق.',
-                        'The fee is added to your next trip and paid in cash to the driver.'))),
-              item(Icons.translate, t('اللغة', 'Language'), sub: isEnglish ? 'English' : 'العربية',
+              MenuRow(
+                  icon: Icons.work_rounded,
+                  title: t('الشغل', 'Work'),
+                  subtitle: me.saved['work']?.name ?? t('لسه متحفظش', 'Not saved yet'),
+                  onTap: () =>
+                      showMsg(context, t('احفظ الشغل من الصفحة الرئيسية', 'Save your work place from the home screen'))),
+            ]),
+            const SizedBox(height: 18),
+            MenuGroup(title: t('الإعدادات والمساعدة', 'Settings & help'), children: [
+              MenuRow(
+                  icon: Icons.translate,
+                  title: t('اللغة', 'Language'),
+                  subtitle: isEnglish ? 'English' : 'العربية',
                   onTap: () => setAppLang(isEnglish ? 'ar' : 'en')),
-              item(Icons.support_agent, t('المساعدة والبلاغات', 'Help & reports'), sub: t('بلّغ عن مشكلة أو اسأل', 'Report a problem or ask'),
+              MenuRow(
+                  icon: Icons.support_agent,
+                  title: t('المساعدة والبلاغات', 'Help & reports'),
+                  subtitle: t('بلّغ عن مشكلة أو اسأل', 'Report a problem or ask'),
                   onTap: () => reportProblem(context, me)),
-              item(Icons.shield_outlined, t('الأمان', 'Safety'),
-                  sub: t('زرار الطوارئ ومشاركة الرحلة متاحين أثناء أي رحلة', 'The SOS button and trip sharing are available on every trip'),
+              MenuRow(
+                  icon: Icons.shield_outlined,
+                  color: qafGreen,
+                  title: t('الأمان', 'Safety'),
+                  subtitle: t('زرار الطوارئ ومشاركة الرحلة متاحين أثناء أي رحلة',
+                      'The SOS button and trip sharing are available on every trip'),
                   onTap: () => showMsg(context, t('أثناء الرحلة: زرار "الأمان" بيبلغ الإدارة ويتصل بالنجدة 122',
                       'During a trip, the "Safety" button alerts the team and calls the police on 122'))),
-              item(Icons.privacy_tip_outlined, t('الخصوصية والشروط', 'Privacy & terms'),
-                  sub: t('إزاي بنتعامل مع بياناتك', 'How we handle your data'), onTap: () => openSite('privacy.html')),
+              MenuRow(
+                  icon: Icons.privacy_tip_outlined,
+                  title: t('الخصوصية والشروط', 'Privacy & terms'),
+                  subtitle: t('إزاي بنتعامل مع بياناتك', 'How we handle your data'),
+                  onTap: () => openSite('privacy.html')),
             ]),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(18)),
-            child: Column(children: [
-              item(Icons.logout, t('خروج', 'Sign out'), onTap: () => Repo.instance.signOut()),
-              item(Icons.delete_forever, t('حذف الحساب', 'Delete account'),
-                  sub: t('بيمسح بياناتك نهائياً', 'Permanently erases your data'), color: s.error, onTap: () => confirmDeleteAccount(context)),
+            const SizedBox(height: 18),
+            MenuGroup(children: [
+              MenuRow(icon: Icons.logout, title: t('خروج', 'Sign out'), onTap: () => Repo.instance.signOut()),
+              MenuRow(
+                  icon: Icons.delete_forever,
+                  title: t('حذف الحساب', 'Delete account'),
+                  subtitle: t('بيمسح بياناتك نهائياً', 'Permanently erases your data'),
+                  color: s.error,
+                  onTap: () => confirmDeleteAccount(context)),
             ]),
-          ),
-          const SizedBox(height: 16),
-          const LegalLinks(),
-          const SizedBox(height: 8),
-          Center(child: Text('${t('مشوار مايو', 'Mishwar Mayo')} · ${t('نسخة', 'version')} $kAppVersion', style: TextStyle(color: s.onSurfaceVariant, fontSize: 12))),
-        ],
-      ),
+            const SizedBox(height: 22),
+            const LegalLinks(),
+            const SizedBox(height: 8),
+            Center(
+                child: Text('${t('مشوار مايو', 'Mishwar Mayo')} · ${t('نسخة', 'version')} $kAppVersion',
+                    style: TextStyle(color: s.onSurfaceVariant, fontSize: 12))),
+          ]),
+        ),
+      ]),
     );
   }
-
 }
 
 Future<void> confirmDeleteAccount(BuildContext context) async {

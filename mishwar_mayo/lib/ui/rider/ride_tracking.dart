@@ -8,6 +8,7 @@ import '../../data/repo.dart';
 import '../../data/routing.dart';
 import '../common/chat_screen.dart';
 import '../common/city_map.dart';
+import '../common/brand.dart';
 import '../common/theme.dart';
 import '../track/track_screen.dart';
 import 'rider_account.dart';
@@ -373,60 +374,107 @@ class _RideDoneScreenState extends State<RideDoneScreen> {
         ? const ['', 'Bad', 'Not great', 'OK', 'Good', 'Excellent']
         : const ['', 'وحشة', 'مش أحسن حاجة', 'كويسة', 'حلوة', 'ممتازة'];
     return Scaffold(
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.all(24), children: [
-          const SizedBox(height: 16),
-          Center(
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: const BoxDecoration(color: qafLime, shape: BoxShape.circle),
-              child: const Icon(Icons.check, size: 42, color: qafMidnight),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(t('وصلت بالسلامة', 'You arrived safely'), textAlign: TextAlign.center, style: displayStyle(context)),
-          const SizedBox(height: 6),
-          Text(egp(r.toPay),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 44, fontWeight: FontWeight.w800, color: s.primary)),
-          Text(t('ادفع كاش لـ $first', 'Pay $first in cash'),
-              textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
-          const SizedBox(height: 12),
-          FareBreakdown(ride: r),
-          const SizedBox(height: 18),
-          _TripLine(ride: r),
-          const SizedBox(height: 28),
-          Text(t('رحلتك مع $first كانت عاملة إزاي؟', 'How was your trip with $first?'),
-              textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            textDirection: TextDirection.ltr,
-            children: List.generate(
-              5,
-              (i) => IconButton(
-                iconSize: 44,
-                tooltip: '${i + 1}',
-                onPressed: () => setState(() => _stars = i + 1),
-                icon: Icon(i < _stars ? Icons.star_rounded : Icons.star_outline_rounded,
-                    color: i < _stars ? const Color(0xFFE8B300) : s.outline),
+      body: ListView(padding: EdgeInsets.zero, children: [
+        BrandHeader(
+          padding: const EdgeInsets.fromLTRB(24, 30, 24, 30),
+          child: Column(children: [
+            const SizedBox(height: 28),
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: qafLime,
+                shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: qafLime.withValues(alpha: .35), blurRadius: 24)],
               ),
+              child: const Icon(Icons.check_rounded, size: 38, color: qafMidnight),
             ),
-          ),
-          SizedBox(
-            height: 22,
-            child: Text(labels[_stars], textAlign: TextAlign.center, style: TextStyle(color: s.onSurfaceVariant)),
-          ),
-          const SizedBox(height: 18),
-          FilledButton(onPressed: _busy ? null : _finish, child: Text(_stars == 0 ? t('تم', 'Done') : t('ابعت التقييم', 'Submit rating'))),
-          TextButton.icon(
-            onPressed: () => reportProblem(context, riderOf(r), rideId: r.id),
-            icon: const Icon(Icons.flag_outlined),
-            label: Text(t('بلّغ عن مشكلة في الرحلة', 'Report a problem with this trip')),
-          ),
-        ]),
-      ),
+            const SizedBox(height: 14),
+            Text(t('وصلت بالسلامة', 'You arrived safely'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(egp(r.toPay),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 46, fontWeight: FontWeight.w800, color: qafLime, height: 1.15)),
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: .1), borderRadius: BorderRadius.circular(99)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.payments_outlined, size: 18, color: qafLime),
+                const SizedBox(width: 8),
+                Text(t('ادفع كاش لـ $first', 'Pay $first in cash'),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // التقييم
+            SurfaceCard(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+              child: Column(children: [
+                InitialAvatar(r.driverName ?? '', radius: 28),
+                const SizedBox(height: 10),
+                Text(t('رحلتك مع $first كانت عاملة إزاي؟', 'How was your trip with $first?'),
+                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                if ((r.driverCar ?? '').isNotEmpty)
+                  Text([r.driverCar!, if ((r.driverPlate ?? '').isNotEmpty) r.driverPlate!].join(' · '),
+                      style: TextStyle(color: s.onSurfaceVariant, fontSize: 13)),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  textDirection: TextDirection.ltr,
+                  children: List.generate(
+                    5,
+                    (i) => IconButton(
+                      iconSize: 42,
+                      tooltip: '${i + 1}',
+                      onPressed: () => setState(() => _stars = i + 1),
+                      icon: AnimatedScale(
+                        scale: i < _stars ? 1.1 : 1,
+                        duration: const Duration(milliseconds: 160),
+                        child: Icon(i < _stars ? Icons.star_rounded : Icons.star_outline_rounded,
+                            color: i < _stars ? const Color(0xFFF5B301) : s.outlineVariant),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  height: 22,
+                  child: Text(labels[_stars],
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: s.onSurface, fontWeight: FontWeight.w600)),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            SurfaceCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(t('تفاصيل الحساب', 'Fare details'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 10),
+                FareBreakdown(ride: r),
+                const SizedBox(height: 12),
+                _TripLine(ride: r),
+              ]),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+                onPressed: _busy ? null : _finish,
+                child: Text(_stars == 0 ? t('تم', 'Done') : t('ابعت التقييم', 'Submit rating'))),
+            const SizedBox(height: 4),
+            TextButton.icon(
+              onPressed: () => reportProblem(context, riderOf(r), rideId: r.id),
+              icon: const Icon(Icons.flag_outlined),
+              label: Text(t('بلّغ عن مشكلة في الرحلة', 'Report a problem with this trip')),
+            ),
+          ]),
+        ),
+      ]),
     );
   }
 }

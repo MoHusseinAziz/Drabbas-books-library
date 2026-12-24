@@ -12,6 +12,7 @@ import '../../data/location.dart';
 import '../../data/reminders.dart';
 import '../../data/repo.dart';
 import '../../data/routing.dart';
+import '../common/brand.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
 import '../track/track_screen.dart' show kWebAppUrl, shareText;
@@ -192,51 +193,225 @@ class _HomeTab extends StatelessWidget {
   const _HomeTab(
       {required this.me, required this.pickup, required this.locating, required this.onLocate, required this.onPlan});
 
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return t('صباح الخير', 'Good morning');
+    if (h < 18) return t('نهارك سعيد', 'Good afternoon');
+    return t('مساء الخير', 'Good evening');
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     final first = me.name.split(' ').first;
-    return SafeArea(
-      child: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 24), children: [
-        Row(children: [
-          Text(t('مشوار', 'Mishwar'), style: displayStyle(context, size: 30).copyWith(color: s.primary)),
-          const SizedBox(width: 6),
-          const CircleAvatar(radius: 5, backgroundColor: qafLime),
-          const Spacer(),
-          Text(t('أهلاً $first', 'Hi $first'), style: TextStyle(color: s.onSurfaceVariant, fontWeight: FontWeight.w600)),
+    return ListView(padding: EdgeInsets.zero, children: [
+      BrandHeader(
+        overlap: 58,
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const BrandMark(size: 26),
+            const Spacer(),
+            InitialAvatar(me.name, radius: 19, onDark: true),
+          ]),
+          const SizedBox(height: 22),
+          Text('${_greeting()}، $first'.replaceAll('،', isEnglish ? ',' : '،'),
+              style: TextStyle(color: Colors.white.withValues(alpha: .72), fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(t('رايح فين النهارده؟', 'Where are you heading?'),
+              style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w700, height: 1.25)),
+          const SizedBox(height: 18),
+          // كارت البحث راكب على حرف الهيدر
+          _SearchCard(
+            pickup: pickup,
+            locating: locating,
+            onLocate: onLocate,
+            onSearch: () => onPlan(),
+            onPickup: () => onPlan(editPickup: true),
+            onLater: () async {
+              final at = await pickScheduleTime(context);
+              if (at != null) await onPlan(at: at);
+            },
+          ),
         ]),
-        const SizedBox(height: 18),
-        // "رايح فين؟"
-        Material(
-          color: s.surface,
-          borderRadius: BorderRadius.circular(999),
-          elevation: 1,
-          shadowColor: Colors.black12,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(999),
-            onTap: () => onPlan(),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (me.owedFee > 0) ...[
+            _Banner(
+              icon: Icons.info_outline,
+              text: t('عليك ${me.owedFee} ج رسوم إلغاء، هتتضاف على مشوارك الجاي.',
+                  'You owe EGP ${me.owedFee} in cancellation fees, added to your next trip.'),
+            ),
+            const SizedBox(height: 12),
+          ],
+          // الرحلات المحجوزة لمواعيد جاية
+          _UpcomingList(),
+          // البيت / الشغل / آخر الأماكن
+          _SavedAndRecent(me: me, onPick: (s) => onPlan(to: s)),
+          const SizedBox(height: 24),
+          SectionTitle(t('اختار عربيتك', 'Choose your ride')),
+          Row(children: [
+            for (final v in Vehicle.values)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: _CategoryTile(vehicle: v, onTap: () => onPlan(vehicle: v)),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 24),
+          // إعلان الموتو
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Material(
+              color: qafMidnight,
+              child: InkWell(
+                onTap: () => onPlan(vehicle: Vehicle.moto),
+                child: Stack(children: [
+                  Positioned.fill(child: CustomPaint(painter: CityPatternPainter(rtl: !isEnglish))),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                            decoration:
+                                BoxDecoration(color: qafLime, borderRadius: BorderRadius.circular(99)),
+                            child: Text(t('الأرخص', 'Cheapest'),
+                                style: const TextStyle(
+                                    color: qafMidnight, fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(t('الموتو أسرع في الزحمة', 'Moto is faster in traffic'),
+                              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 2),
+                          Text(t('فرد واحد، وبأقل سعر ›', 'One rider, lowest price ›'),
+                              style: TextStyle(color: Colors.white.withValues(alpha: .75))),
+                        ]),
+                      ),
+                      Container(
+                        width: 104,
+                        height: 104,
+                        decoration: const BoxDecoration(color: qafIvory, shape: BoxShape.circle),
+                        alignment: Alignment.center,
+                        child: vehicleArt('moto', width: 84),
+                      ),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _InviteCard(me: me),
+          const SizedBox(height: 14),
+          SurfaceCard(
+            child: Row(children: [
+              const IconBadge(Icons.verified_user_outlined, color: qafGreen),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t('رحلة آمنة', 'Ride with peace of mind'),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                  Text(
+                      t('كل السواقين متراجعين من الإدارة، وتقدر تشارك رحلتك مع أهلك بلينك.',
+                          'Every driver is reviewed by our team, and you can share your trip with family by link.'),
+                      style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
+                ]),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// كارت "رايح فين؟" ومعاه نقطة الركوب والحجز لميعاد.
+class _SearchCard extends StatelessWidget {
+  final Spot pickup;
+  final bool locating;
+  final VoidCallback onLocate, onSearch, onPickup, onLater;
+  const _SearchCard(
+      {required this.pickup,
+      required this.locating,
+      required this.onLocate,
+      required this.onSearch,
+      required this.onPickup,
+      required this.onLater});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: qafMidnight.withValues(alpha: .18), blurRadius: 24, offset: const Offset(0, 10))],
+      ),
+      child: Material(
+        color: s.surface,
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          // نقطة الركوب
+          InkWell(
+            onTap: onPickup,
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 10, 10),
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 6, 6),
               child: Row(children: [
-                const Icon(Icons.search, size: 26),
-                const SizedBox(width: 12),
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle, border: Border.all(color: s.primary, width: 3.5)),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('هتركب من', 'Pickup'), style: TextStyle(color: s.onSurfaceVariant, fontSize: 12)),
+                    Text(pickup.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                  ]),
+                ),
+                locating
+                    ? const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+                    : IconButton(
+                        tooltip: t('حدد مكاني', 'Locate me'),
+                        onPressed: onLocate,
+                        icon: Icon(Icons.gps_fixed, size: 20, color: s.primary)),
+              ]),
+            ),
+          ),
+          Divider(height: 1, indent: 16, endIndent: 16, color: s.surfaceContainerHighest),
+          // رايح فين؟
+          InkWell(
+            onTap: onSearch,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
+              child: Row(children: [
+                Container(width: 12, height: 12, color: s.primary),
+                const SizedBox(width: 14),
                 Expanded(
                     child: Text(t('رايح فين؟', 'Where to?'),
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700))),
                 // حجز لميعاد بعدين
                 Material(
                   color: s.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(999),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(999),
-                    onTap: () async {
-                      final at = await pickScheduleTime(context);
-                      if (at != null) await onPlan(at: at);
-                    },
+                    onTap: onLater,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       child: Row(children: [
-                        const Icon(Icons.event, size: 16),
+                        const Icon(Icons.schedule, size: 16),
                         const SizedBox(width: 6),
                         Text(t('احجز', 'Later'), style: const TextStyle(fontWeight: FontWeight.w600)),
                       ]),
@@ -246,100 +421,8 @@ class _HomeTab extends StatelessWidget {
               ]),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        // نقطة الركوب
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => onPlan(editPickup: true),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(children: [
-              Icon(Icons.my_location, size: 18, color: s.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text.rich(TextSpan(children: [
-                  TextSpan(text: t('هتركب من: ', 'Pickup: '), style: TextStyle(color: s.onSurfaceVariant)),
-                  TextSpan(text: pickup.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                ]), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-              locating
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: t('حدد مكاني', 'Locate me'),
-                      onPressed: onLocate,
-                      icon: const Icon(Icons.gps_fixed, size: 20)),
-            ]),
-          ),
-        ),
-        if (me.owedFee > 0) ...[
-          const SizedBox(height: 8),
-          _Banner(
-            icon: Icons.info_outline,
-            text: t('عليك ${me.owedFee} ج رسوم إلغاء، هتتضاف على مشوارك الجاي.',
-                'You owe EGP ${me.owedFee} in cancellation fees, added to your next trip.'),
-          ),
-        ],
-        // الرحلات المحجوزة لمواعيد جاية
-        _UpcomingList(),
-        // البيت / الشغل / آخر الأماكن
-        _SavedAndRecent(me: me, onPick: (s) => onPlan(to: s)),
-        const SizedBox(height: 22),
-        Text(t('اقتراحات', 'Suggestions'), style: displayStyle(context, size: 20)),
-        const SizedBox(height: 12),
-        Row(children: [
-          for (final v in Vehicle.values)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: _CategoryTile(vehicle: v, onTap: () => onPlan(vehicle: v)),
-              ),
-            ),
         ]),
-        const SizedBox(height: 22),
-        // إعلان الموتو
-        Material(
-          color: qafMidnight,
-          borderRadius: BorderRadius.circular(20),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () => onPlan(vehicle: Vehicle.moto),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(t('الموتو أسرع في الزحمة', 'Moto is faster in traffic'),
-                        style: const TextStyle(color: qafLime, fontSize: 20, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text(t('فرد واحد وبأرخص سعر ›', 'One rider, lowest price ›'),
-                        style: const TextStyle(color: qafIvory)),
-                  ]),
-                ),
-                vehicleArt('moto', width: 96),
-              ]),
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        _InviteCard(me: me),
-        const SizedBox(height: 18),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: s.surface, borderRadius: BorderRadius.circular(16)),
-          child: Row(children: [
-            Icon(Icons.verified_user_outlined, color: s.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                  t('كل السواقين متراجعين من الإدارة، ورحلتك تقدر تشاركها مع أهلك بلينك.',
-                      'Every driver is reviewed by our team, and you can share your trip with family by link.'),
-                  style: const TextStyle(fontSize: 13.5)),
-            ),
-          ]),
-        ),
-      ]),
+      ),
     );
   }
 }
@@ -363,12 +446,12 @@ class _SavedAndRecent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
-    Widget row(IconData icon, String title, String sub, VoidCallback onTap) => ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-          leading: CircleAvatar(
-              backgroundColor: s.surfaceContainerHighest, child: Icon(icon, color: s.onSurface, size: 20)),
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
+    Widget row(IconData icon, String title, String sub, VoidCallback onTap, {bool empty = false}) => MenuRow(
+          icon: icon,
+          title: title,
+          subtitle: sub,
+          color: empty ? s.onSurfaceVariant : null,
+          trailing: empty ? Icon(Icons.add_circle_outline, color: s.tertiary) : null,
           onTap: onTap,
         );
     return StreamBuilder<List<Ride>>(
@@ -380,15 +463,16 @@ class _SavedAndRecent extends StatelessWidget {
           if (r.status == RideStatus.completed && seen.add(r.dropoff.name)) recent.add(r.dropoff);
           if (recent.length == 2) break;
         }
-        return Column(children: [
+        return MenuGroup(children: [
           for (final key in const ['home', 'work'])
             row(
-              key == 'home' ? Icons.home : Icons.work,
+              key == 'home' ? Icons.home_rounded : Icons.work_rounded,
               key == 'home' ? t('البيت', 'Home') : t('الشغل', 'Work'),
               me.saved[key]?.name ?? t('دوس علشان تحفظه', 'Tap to save it'),
               () => me.saved[key] != null ? onPick(me.saved[key]!) : _save(context, key),
+              empty: me.saved[key] == null,
             ),
-          for (final p in recent) row(Icons.history, p.name, t('رحت هنا قبل كده', 'You went here before'), () => onPick(p)),
+          for (final p in recent) row(Icons.history_rounded, p.name, t('رحت هنا قبل كده', 'You went here before'), () => onPick(p)),
         ]);
       },
     );
@@ -401,22 +485,15 @@ class _CategoryTile extends StatelessWidget {
   const _CategoryTile({required this.vehicle, required this.onTap});
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    return Material(
-      color: s.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-          child: Column(children: [
-            SizedBox(height: 36, child: vehicleArt(vehicle.key, width: 64)),
-            const SizedBox(height: 6),
-            Text(vehicle.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-          ]),
-        ),
-      ),
+    return SurfaceCard(
+      radius: 18,
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
+      child: Column(children: [
+        SizedBox(height: 38, child: vehicleArt(vehicle.key, width: 66)),
+        const SizedBox(height: 8),
+        Text(vehicle.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+      ]),
     );
   }
 }
@@ -427,76 +504,109 @@ class _ActivityTab extends StatelessWidget {
   const _ActivityTab({required this.me});
   @override
   Widget build(BuildContext context) {
-    final s = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: Text(t('رحلاتي', 'Trips'))),
-      body: StreamBuilder<List<Ride>>(
-        stream: Repo.instance.watchMyRides(),
-        builder: (context, snap) {
-          final rides = snap.data ?? const <Ride>[];
-          if (rides.isEmpty) {
-            return Center(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                vehicleArt('economy', width: 140),
-                const SizedBox(height: 12),
-                Text(t('لسه مفيش رحلات', 'No trips yet'),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                Text(t('أول مشوار هيظهر هنا بإيصاله.', 'Your first trip will show here with its receipt.'),
-                    style: TextStyle(color: s.onSurfaceVariant)),
-              ]),
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: rides.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, i) {
-              final r = rides[i];
-              final done = r.status == RideStatus.completed;
-              final d = r.createdAt;
-              return Material(
-                color: s.surface,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => showReceipt(context, r, me),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(children: [
-                      Container(
-                        width: 72,
-                        height: 56,
-                        decoration:
-                            BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
-                        child: Center(child: vehicleArt(r.vehicle.key, width: 58)),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(r.dropoff.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                          Text(d == null ? '' : '${fmtDay(d)} · ${fmtTime(d)}',
-                              style: TextStyle(color: s.onSurfaceVariant, fontSize: 13)),
-                          Text(
-                              done
-                                  ? '${r.vehicle.label} · ${t('مع', 'with')} ${(r.driverName ?? '').split(' ').first}'
-                                  : (r.cancelFee > 0
-                                      ? t('اتلغت · رسوم ${r.cancelFee} ج', 'Cancelled · EGP ${r.cancelFee} fee')
-                                      : t('اتلغت', 'Cancelled')),
-                              style: TextStyle(color: done ? s.onSurfaceVariant : s.error, fontSize: 13)),
-                        ]),
-                      ),
-                      Text(done ? egp(r.toPay) : '—', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                    ]),
-                  ),
+    return StreamBuilder<List<Ride>>(
+      stream: Repo.instance.watchMyRides(),
+      builder: (context, snap) {
+        final rides = snap.data ?? const <Ride>[];
+        final done = rides.where((r) => r.status == RideStatus.completed).toList();
+        final spent = done.fold<int>(0, (a, r) => a + r.toPay);
+        return Scaffold(
+          body: CustomScrollView(slivers: [
+            SliverToBoxAdapter(
+              child: BrandHeader(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t('رحلاتي', 'Your trips'),
+                      style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 14),
+                  Row(children: [
+                    Expanded(
+                        child: StatTile(
+                            dark: true,
+                            icon: Icons.route_rounded,
+                            value: '${done.length}',
+                            label: t('رحلة خلصت', 'completed trips'))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: StatTile(
+                            dark: true,
+                            icon: Icons.payments_outlined,
+                            value: egp(spent),
+                            label: t('دفعتهم كاش', 'paid in cash'))),
+                  ]),
+                ]),
+              ),
+            ),
+            if (rides.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(
+                  title: t('لسه مفيش رحلات', 'No trips yet'),
+                  body: t('أول مشوار هيظهر هنا بإيصاله.', 'Your first trip will show here with its receipt.'),
                 ),
-              );
-            },
-          );
-        },
-      ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                sliver: SliverList.separated(
+                  itemCount: rides.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) => _TripCard(ride: rides[i], me: me),
+                ),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+class _TripCard extends StatelessWidget {
+  final Ride ride;
+  final AppUser me;
+  const _TripCard({required this.ride, required this.me});
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final r = ride;
+    final done = r.status == RideStatus.completed;
+    final d = r.createdAt;
+    return SurfaceCard(
+      padding: const EdgeInsets.all(12),
+      onTap: () => showReceipt(context, r, me),
+      child: Row(children: [
+        Container(
+          width: 72,
+          height: 60,
+          decoration: BoxDecoration(color: s.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+          child: Center(child: vehicleArt(r.vehicle.key, width: 58)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(r.dropoff.name,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
+            const SizedBox(height: 1),
+            Text(d == null ? '' : '${fmtDay(d)} · ${fmtTime(d)}',
+                style: TextStyle(color: s.onSurfaceVariant, fontSize: 12.5)),
+            const SizedBox(height: 5),
+            done
+                ? Text('${r.vehicle.label} · ${t('مع', 'with')} ${(r.driverName ?? '').split(' ').first}',
+                    style: TextStyle(color: s.onSurfaceVariant, fontSize: 12.5))
+                : StatusPill(
+                    r.cancelFee > 0
+                        ? t('اتلغت · رسوم ${r.cancelFee} ج', 'Cancelled · EGP ${r.cancelFee} fee')
+                        : t('اتلغت', 'Cancelled'),
+                    color: s.error),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(done ? egp(r.toPay) : '—', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          const SizedBox(height: 2),
+          Icon(isEnglish ? Icons.chevron_right : Icons.chevron_left, size: 18, color: s.onSurfaceVariant),
+        ]),
+      ]),
     );
   }
 }
@@ -1092,8 +1202,11 @@ class _Banner extends StatelessWidget {
   const _Banner({required this.icon, required this.text});
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: qafLime.withValues(alpha: .25), borderRadius: BorderRadius.circular(14)),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+            color: qafLime.withValues(alpha: .22),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: qafLime.withValues(alpha: .6))),
         child: Row(children: [
           Icon(icon, size: 20),
           const SizedBox(width: 10),
@@ -1113,13 +1226,14 @@ class _UpcomingList extends StatelessWidget {
         final list = snap.data ?? const <Ride>[];
         if (list.isEmpty) return const SizedBox.shrink();
         return Padding(
-          padding: const EdgeInsets.only(top: 12),
+          padding: const EdgeInsets.only(bottom: 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(t('مشاويرك المحجوزة', 'Your booked trips'), style: displayStyle(context, size: 18)),
-            const SizedBox(height: 6),
+            SectionTitle(t('مشاويرك المحجوزة', 'Your booked trips')),
             for (final r in list)
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: SurfaceCard(
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: ListTile(
                   leading: CircleAvatar(
                     backgroundColor: r.status == RideStatus.booked ? qafLime : s.surfaceContainerHighest,
@@ -1152,6 +1266,7 @@ class _UpcomingList extends StatelessWidget {
                     },
                   ),
                 ),
+              ),
               ),
           ]),
         );
@@ -1186,15 +1301,15 @@ class _InviteCard extends StatelessWidget {
         final d = (snap.data ?? const PriceTable()).referralDiscount;
         return Material(
           color: qafLime,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           child: InkWell(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(22),
             onTap: () => _share(context, d),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(children: [
-                const Icon(Icons.card_giftcard, size: 36, color: qafMidnight),
-                const SizedBox(width: 12),
+                const IconBadge(Icons.card_giftcard_rounded, color: qafLime, background: qafMidnight, size: 48),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(t('ادعي صاحبك وخدوا خصم', 'Invite a friend, both save'),
@@ -1205,7 +1320,7 @@ class _InviteCard extends StatelessWidget {
                         style: const TextStyle(color: qafMidnight)),
                   ]),
                 ),
-                const Icon(Icons.share, color: qafMidnight),
+                const Icon(Icons.ios_share_rounded, color: qafMidnight),
               ]),
             ),
           ),

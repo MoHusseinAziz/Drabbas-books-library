@@ -7,6 +7,7 @@ import '../../core/i18n.dart';
 import '../../core/models.dart';
 import '../../core/pricing.dart';
 import '../../data/repo.dart';
+import '../common/brand.dart';
 import '../common/city_map.dart';
 import '../common/theme.dart';
 import '../driver/driver_home.dart' show LedgerBuilder, driverNet;
@@ -48,16 +49,24 @@ class AdminHome extends StatelessWidget {
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(_admin ? t('لوحة التحكم', 'Admin panel') : t('لوحة الموظفين', 'Staff panel')),
+        appBar: BrandAppBar(
+          title: _admin ? t('لوحة التحكم', 'Admin panel') : t('لوحة الموظفين', 'Staff panel'),
+          subtitle: '${t('مشوار مايو', 'Mishwar Mayo')} · ${me.name}',
           actions: [
-            const LangButton(),
+            const LangButton(color: Colors.white),
             IconButton(
                 tooltip: t('خروج', 'Sign out'), icon: const Icon(Icons.logout), onPressed: () => Repo.instance.signOut()),
           ],
           bottom: TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
+            labelColor: qafLime,
+            unselectedLabelColor: Colors.white.withValues(alpha: .72),
+            indicatorColor: qafLime,
+            indicatorWeight: 3,
+            dividerColor: Colors.transparent,
+            labelStyle: const TextStyle(fontFamily: 'PlexArabic', fontWeight: FontWeight.w700, fontSize: 14.5),
+            unselectedLabelStyle: const TextStyle(fontFamily: 'PlexArabic', fontWeight: FontWeight.w500, fontSize: 14.5),
             tabs: [for (final x in tabs) x.$1],
           ),
         ),
@@ -75,7 +84,6 @@ class _Overview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final txt = Theme.of(context).textTheme;
     return StreamBuilder<List<Ride>>(
       stream: Repo.instance.watchRecentRides(),
       builder: (context, r) => StreamBuilder<List<AppUser>>(
@@ -98,63 +106,115 @@ class _Overview extends StatelessWidget {
           final license = drivers
               .where((x) => x.driverStatus == DriverStatus.approved && (x.licenseExpired || x.licenseExpiringSoon))
               .length;
-          Widget kpi(String label, String value, {Color? color}) => Card(
-                color: color,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(value, style: txt.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                    Text(label, style: txt.bodySmall),
-                  ]),
-                ),
-              );
           final carsOnMap =
               active.where((x) => x.driverLat != null).map((x) => LatLng(x.driverLat!, x.driverLng!)).toList();
-          return ListView(padding: const EdgeInsets.all(12), children: [
+          final wide = MediaQuery.of(context).size.width > 700;
+          final s = Theme.of(context).colorScheme;
+          return ListView(padding: const EdgeInsets.fromLTRB(14, 16, 14, 24), children: [
+            // الكارت الكبير: إيرادات وعمولة النهارده
+            ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Container(
+                color: qafMidnight,
+                child: Stack(children: [
+                  Positioned.fill(child: CustomPaint(painter: CityPatternPainter(rtl: !isEnglish, route: true))),
+                  Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(t('عمولتكم النهارده', 'Your commission today'),
+                          style: TextStyle(color: Colors.white.withValues(alpha: .72), fontWeight: FontWeight.w600)),
+                      Text(egp(commission),
+                          style: const TextStyle(color: qafLime, fontSize: 38, fontWeight: FontWeight.w800, height: 1.2)),
+                      const SizedBox(height: 12),
+                      Row(children: [
+                        Expanded(
+                            child: StatTile(
+                                dark: true,
+                                icon: Icons.payments_outlined,
+                                value: egp(revenue),
+                                label: t('إيرادات الرحلات', 'Trip revenue'))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: StatTile(
+                                dark: true,
+                                icon: Icons.local_offer_outlined,
+                                value: egp(discounts),
+                                label: t('خصومات', 'Discounts'))),
+                      ]),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 14),
             GridView.count(
-              crossAxisCount: MediaQuery.of(context).size.width > 700 ? 4 : 2,
+              crossAxisCount: wide ? 4 : 2,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 2.1,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: wide ? 2.2 : 1.85,
               children: [
-                kpi(t('رحلات شغالة دلوقتي', 'Active trips'), '${active.length}'),
-                kpi(t('سواقين متاحين', 'Drivers online'), '$online'),
-                kpi(t('رحلات خلصت النهارده', 'Completed today'), '${done.length}'),
-                kpi(t('رحلات اتلغت النهارده', 'Cancelled today'), '$cancelled'),
-                kpi(t('إيرادات الرحلات النهارده', 'Trip revenue today'), egp(revenue)),
-                kpi(t('عمولتكم النهارده', 'Your commission today'), egp(commission),
-                    color: qafLime.withValues(alpha: .35)),
-                kpi(t('خصومات النهارده', 'Discounts today'), egp(discounts)),
-                kpi(t('حجوزات جاية', 'Upcoming bookings'), '$upcoming'),
+                StatTile(
+                    icon: Icons.route_rounded, value: '${active.length}', label: t('رحلات شغالة دلوقتي', 'Active trips')),
+                StatTile(
+                    icon: Icons.wifi_tethering_rounded,
+                    accent: qafGreen,
+                    value: '$online',
+                    label: t('سواقين متاحين', 'Drivers online')),
+                StatTile(
+                    icon: Icons.task_alt_rounded,
+                    accent: qafGreen,
+                    value: '${done.length}',
+                    label: t('رحلات خلصت النهارده', 'Completed today')),
+                StatTile(
+                    icon: Icons.cancel_outlined,
+                    accent: s.error,
+                    value: '$cancelled',
+                    label: t('رحلات اتلغت النهارده', 'Cancelled today')),
+                StatTile(
+                    icon: Icons.event_available_rounded,
+                    accent: qafRoyal,
+                    value: '$upcoming',
+                    label: t('حجوزات جاية', 'Upcoming bookings')),
+                StatTile(
+                    icon: Icons.groups_2_outlined,
+                    value: '${drivers.where((x) => x.driverStatus == DriverStatus.approved).length}',
+                    label: t('سواقين معتمدين', 'Approved drivers')),
               ],
             ),
-            if (pending > 0)
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.how_to_reg),
-                  title: Text(t('$pending سواق مستني الموافقة', '$pending drivers awaiting approval')),
-                  subtitle: Text(t('من تبويب السواقين', 'See the Drivers tab')),
+            if (pending > 0 || license > 0) ...[
+              const SizedBox(height: 18),
+              MenuGroup(title: t('محتاج تدخّل', 'Needs attention'), children: [
+                if (pending > 0)
+                  MenuRow(
+                    icon: Icons.how_to_reg,
+                    color: qafRoyal,
+                    title: t('$pending سواق مستني الموافقة', '$pending drivers awaiting approval'),
+                    subtitle: t('من تبويب السواقين', 'See the Drivers tab'),
+                    onTap: () => DefaultTabController.of(context).animateTo(1),
+                  ),
+                if (license > 0)
+                  MenuRow(
+                    icon: Icons.badge_outlined,
+                    color: s.error,
+                    title: t('$license سواق رخصته انتهت أو قربت تنتهي', '$license drivers with expired or expiring licences'),
+                    subtitle: t('من تبويب السواقين', 'See the Drivers tab'),
+                    onTap: () => DefaultTabController.of(context).animateTo(1),
+                  ),
+              ]),
+            ],
+            const SizedBox(height: 18),
+            SectionTitle(t('الخريطة الحية · ${carsOnMap.length} عربية في رحلات', 'Live map · ${carsOnMap.length} cars on trips')),
+            DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: softShadow(context)),
+              child: SizedBox(
+                height: 280,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  // أول عربية بتتعرض على الخريطة، والباقي بيبانوا من العدد.
+                  child: CityMap(car: carsOnMap.isEmpty ? null : carsOnMap.first, padding: const EdgeInsets.all(30)),
                 ),
-              ),
-            if (license > 0)
-              Card(
-                color: Theme.of(context).colorScheme.errorContainer,
-                child: ListTile(
-                  leading: const Icon(Icons.badge_outlined),
-                  title: Text(t('$license سواق رخصته انتهت أو قربت تنتهي', '$license drivers with expired or expiring licences')),
-                  subtitle: Text(t('من تبويب السواقين', 'See the Drivers tab')),
-                ),
-              ),
-            const SizedBox(height: 8),
-            Text(t('الخريطة الحية: ${carsOnMap.length} عربية في رحلات دلوقتي', 'Live map: ${carsOnMap.length} cars on trips now'),
-                style: txt.titleSmall),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 280,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                // أول عربية بتتعرض على الخريطة، والباقي بيبانوا من العدد.
-                child: CityMap(car: carsOnMap.isEmpty ? null : carsOnMap.first, padding: const EdgeInsets.all(30)),
               ),
             ),
           ]);
