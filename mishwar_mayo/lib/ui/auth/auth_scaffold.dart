@@ -62,16 +62,12 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Stack(children: [
-      Positioned.fill(child: CustomPaint(painter: CityPatternPainter(rtl: !isEnglish, route: true))),
+      Positioned.fill(child: CustomPaint(painter: CityPatternPainter(rtl: !isEnglish))),
       Padding(
         padding: EdgeInsets.fromLTRB(24, topPadding + 14, 24, 54),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text(t('مشوار', 'Mishwar'),
-                style: const TextStyle(
-                    fontFamily: 'PlexArabic', color: Colors.white, fontSize: 28, fontWeight: FontWeight.w700, height: 1)),
-            const SizedBox(width: 5),
-            Container(width: 9, height: 9, decoration: const BoxDecoration(color: qafLime, shape: BoxShape.circle)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const BrandLogo(height: 74),
             const Spacer(),
             const LangButton(color: Colors.white),
           ]),

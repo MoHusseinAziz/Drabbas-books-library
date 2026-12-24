@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ألوان الهوية -->
+    <color name="brand_midnight">#040345</color>
+    <color name="brand_lime">#B9FA3C</color>
+</resources>

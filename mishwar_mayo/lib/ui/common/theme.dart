@@ -193,8 +193,18 @@ Future<void> openNavigation(double lat, double lng) => launchUrl(
 class LoadingScreen extends StatelessWidget {
   const LoadingScreen({super.key});
   @override
-  Widget build(BuildContext context) =>
-      const Scaffold(body: Center(child: CircularProgressIndicator()));
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: qafMidnight,
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Image.asset('assets/brand/mark.png',
+                height: 92, color: qafLime, colorBlendMode: BlendMode.srcIn, filterQuality: FilterQuality.medium),
+            const SizedBox(height: 28),
+            const SizedBox(
+                width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.6, color: qafLime)),
+          ]),
+        ),
+      );
 }
 
 class MessageScreen extends StatelessWidget {
@@ -311,7 +321,7 @@ class ScoreChip extends StatelessWidget {
 }
 
 /// نسخة التطبيق المعروضة.
-const kAppVersion = '1.3.0';
+const kAppVersion = '1.3.1';
 
 /// موقع التطبيق: الصفحة التعريفية وسياسة الخصوصية والشروط وحذف الحساب.
 const kSiteUrl = 'https://mohusseinaziz.github.io/Drabbas-books-library/site/';

@@ -12,22 +12,44 @@ List<BoxShadow> softShadow(BuildContext context) => Theme.of(context).brightness
         BoxShadow(color: qafMidnight.withValues(alpha: .04), blurRadius: 3, offset: const Offset(0, 1)),
       ];
 
-/// اسم التطبيق بالنقطة الليموني.
+/// لوجو مشوار مايو (المربع وحرف الميم) بأي لون.
+/// على الخلفية الكحلي بيبقى ليموني، وعلى الفاتح كحلي.
+class BrandLogo extends StatelessWidget {
+  final double height;
+  final Color color;
+  const BrandLogo({super.key, this.height = 32, this.color = qafLime});
+  @override
+  Widget build(BuildContext context) => Image.asset(
+        'assets/brand/mark.png',
+        height: height,
+        width: height * 914 / 792,
+        color: color,
+        colorBlendMode: BlendMode.srcIn,
+        filterQuality: FilterQuality.medium,
+        semanticLabel: t('مشوار مايو', 'Mishwar Mayo'),
+      );
+}
+
+/// اللوجو وجنبه اسم التطبيق.
 class BrandMark extends StatelessWidget {
+  /// لون الاسم. اللوجو بيبقى ليموني على الغامق وكحلي على الفاتح.
   final Color color;
   final double size;
-  const BrandMark({super.key, this.color = Colors.white, this.size = 26});
+  final bool showName;
+  const BrandMark({super.key, this.color = Colors.white, this.size = 26, this.showName = true});
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(t('مشوار', 'Mishwar'),
+  Widget build(BuildContext context) {
+    final onDark = color.computeLuminance() > .5;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      BrandLogo(height: size * 1.35, color: onDark ? qafLime : qafMidnight),
+      if (showName) ...[
+        SizedBox(width: size * .4),
+        Text(t('مشوار مايو', 'Mishwar Mayo'),
             style: TextStyle(
-                fontFamily: 'PlexArabic', color: color, fontSize: size, fontWeight: FontWeight.w700, height: 1)),
-        SizedBox(width: size * .18),
-        Container(
-            width: size * .32,
-            height: size * .32,
-            decoration: const BoxDecoration(color: qafLime, shape: BoxShape.circle)),
-      ]);
+                fontFamily: 'PlexArabic', color: color, fontSize: size * .78, fontWeight: FontWeight.w700, height: 1)),
+      ],
+    ]);
+  }
 }
 
 /// هيدر كحلي فيه رسمة الشوارع (نفس شاشة الدخول).

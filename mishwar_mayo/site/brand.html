@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-ar="هوية مشوار مايو" data-en="Mishwar Mayo brand">هوية مشوار مايو</title>
+<meta name="theme-color" content="#040345">
+<link rel="icon" href="brand/favicon.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="lang.js"></script>
+<style>
+  .b-hero { background: var(--midnight); color: #fff; border-radius: 24px; padding: 40px 24px; text-align: center; margin: 20px 0 8px; }
+  .b-hero img { width: 180px; height: auto; }
+  .b-hero p { color: #c9c9ea; margin: 16px 0 0; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+  .tile { border-radius: 18px; padding: 26px 16px 14px; text-align: center; border: 1px solid var(--line); }
+  .tile img { width: 120px; height: auto; display: block; margin: 0 auto 14px; }
+  .tile b { display: block; font-size: 15px; }
+  .tile span.d { font-size: 13px; opacity: .75; }
+  .t-dark { background: var(--midnight); color: #fff; border-color: var(--midnight); }
+  .t-light { background: #fff; color: var(--ink); }
+  .t-lime { background: var(--lime); color: var(--midnight); border-color: var(--lime); }
+  .sw { border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
+  .sw .c { height: 96px; }
+  .sw .t { padding: 10px 14px 12px; font-size: 14px; }
+  .sw .t b { display: block; font-size: 15px; }
+  .sw code { font-size: 13px; direction: ltr; display: inline-block; }
+  .type { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+  .type .big { font-size: 40px; font-weight: 700; line-height: 1.2; }
+  .type .mid { font-size: 22px; font-weight: 600; }
+  .icons { display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; }
+  .icons img { display: block; }
+  .rule { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .rule div { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+  .rule h3 { margin: 0 0 6px; font-size: 16px; }
+  .rule ul { margin: 0; padding-inline-start: 20px; }
+  .pattern { height: 140px; border-radius: 18px; background-color: var(--midnight);
+    background-image: linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px);
+    background-size: 34px 34px; position: relative; overflow: hidden; }
+  .pattern svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .dl a { display: inline-block; margin: 4px 0 4px 10px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="logo" href="index.html" data-keep-lang><img src="brand/mark-lime.svg" alt="" width="40" height="35"><span lang="ar">مشوار مايو</span><span lang="en">Mishwar Mayo</span></a>
+  <nav>
+    <a href="../"><span lang="ar">افتح التطبيق</span><span lang="en">Open app</span></a>
+    <button class="lang" onclick="toggleLang()"><span lang="ar">English</span><span lang="en">عربي</span></button>
+  </nav>
+</div></header>
+<main>
+
+<div class="b-hero">
+  <img src="brand/mark-lime.svg" alt="مشوار مايو">
+  <p><span lang="ar">دليل الهوية: اللوجو والألوان والخط، وإزاي نستخدمهم في التطبيق والموقع والدعاية.</span>
+  <span lang="en">Brand guide: the logo, colours and type, and how we use them in the app, the site and print.</span></p>
+</div>
+
+<section>
+  <h2><span lang="ar">اللوجو</span><span lang="en">Logo</span></h2>
+  <p><span lang="ar">مربع فيه حرف <b>م</b> (مشوار ومايو) طالع من المربع كأنه طريق، ومعاه اسم MAYO WAY. ليه 3 أشكال:</span>
+  <span lang="en">A square with the Arabic letter <b>م</b> (for Mishwar and Mayo) running out of it like a road, with the name MAYO WAY. It comes in three versions:</span></p>
+  <div class="tiles">
+    <div class="tile t-dark"><img src="brand/mark-lime.svg" alt=""><b><span lang="ar">الأساسي</span><span lang="en">Primary</span></b><span class="d"><span lang="ar">ليموني على كحلي: أيقونة التطبيق والهيدر</span><span lang="en">Lime on midnight: app icon and headers</span></span></div>
+    <div class="tile t-light"><img src="brand/mark-midnight.svg" alt=""><b><span lang="ar">على الفاتح</span><span lang="en">On light</span></b><span class="d"><span lang="ar">كحلي على أبيض أو عاجي: الورق والفواتير</span><span lang="en">Midnight on white or ivory: print and receipts</span></span></div>
+    <div class="tile t-lime"><img src="brand/mark-midnight.svg" alt=""><b><span lang="ar">على الليموني</span><span lang="en">On lime</span></b><span class="d"><span lang="ar">كحلي على ليموني: الإعلانات والستيكرات</span><span lang="en">Midnight on lime: ads and stickers</span></span></div>
+  </div>
+</section>
+
+<section>
+  <h2><span lang="ar">الألوان</span><span lang="en">Colours</span></h2>
+  <div class="tiles">
+    <div class="sw"><div class="c" style="background:#040345"></div><div class="t"><b><span lang="ar">كحلي الليل</span><span lang="en">Midnight</span></b><code>#040345</code><br><span lang="ar">اللون الأساسي: الهيدر والزراير</span><span lang="en">Main colour: headers and buttons</span></div></div>
+    <div class="sw"><div class="c" style="background:#B9FA3C"></div><div class="t"><b><span lang="ar">ليموني</span><span lang="en">Lime</span></b><code>#B9FA3C</code><br><span lang="ar">اللمسة المميزة: اللوجو والأسعار والطريق</span><span lang="en">Accent: logo, prices and the route</span></div></div>
+    <div class="sw"><div class="c" style="background:#F4F4F4"></div><div class="t"><b><span lang="ar">عاجي</span><span lang="en">Ivory</span></b><code>#F4F4F4</code><br><span lang="ar">الخلفية</span><span lang="en">Background</span></div></div>
+    <div class="sw"><div class="c" style="background:#1A1A1A"></div><div class="t"><b><span lang="ar">حبر</span><span lang="en">Ink</span></b><code>#1A1A1A</code><br><span lang="ar">الكلام</span><span lang="en">Text</span></div></div>
+    <div class="sw"><div class="c" style="background:#0202B9"></div><div class="t"><b><span lang="ar">أزرق ملكي</span><span lang="en">Royal</span></b><code>#0202B9</code><br><span lang="ar">اللينكات</span><span lang="en">Links</span></div></div>
+    <div class="sw"><div class="c" style="background:#1E7B4E"></div><div class="t"><b><span lang="ar">أخضر</span><span lang="en">Green</span></b><code>#1E7B4E</code><br><span lang="ar">الكاش والنجاح والأمان</span><span lang="en">Cash, success and safety</span></div></div>
+  </div>
+  <p class="small"><span lang="ar">القاعدة: الكحلي هو الأساس، والليموني لمسة بس. ماتحطش كلام ليموني على خلفية فاتحة لأنه مش هيتقري.</span>
+  <span lang="en">Rule: midnight leads and lime is only an accent. Never put lime text on a light background; it will not be readable.</span></p>
+</section>
+
+<section>
+  <h2><span lang="ar">الخط</span><span lang="en">Typeface</span></h2>
+  <div class="type">
+    <div class="big"><span lang="ar">مشوارك جوه 15 مايو</span><span lang="en">Rides in 15th of May</span></div>
+    <div class="mid"><span lang="ar">بسعر تعرفه قبل ما تركب</span><span lang="en">priced before you ride</span></div>
+    <p>IBM Plex Sans Arabic · <span lang="ar">عادي 400، نص تقيل 600، تقيل 700. بيكتب عربي وإنجليزي بنفس الروح.</span><span lang="en">Regular 400, SemiBold 600, Bold 700. One family for Arabic and English.</span></p>
+  </div>
+</section>
+
+<section>
+  <h2><span lang="ar">النقشة</span><span lang="en">Pattern</span></h2>
+  <div class="pattern"><svg viewBox="0 0 400 140" preserveAspectRatio="xMidYMid slice"><path d="M60 40 V75 H160 V105 H250" fill="none" stroke="#B9FA3C" stroke-opacity=".25" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/><path d="M60 40 V75 H160 V105 H250" fill="none" stroke="#B9FA3C" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="60" cy="40" r="9" fill="#fff"/><circle cx="60" cy="40" r="4.5" fill="#040345"/><rect x="242" y="97" width="16" height="16" fill="#fff"/><rect x="246.5" y="101.5" width="7" height="7" fill="#040345"/></svg></div>
+  <p><span lang="ar">شوارع خفيفة على الكحلي وطريق ليموني من دايرة (الركوب) لمربع (الوصول). بتتكرر في هيدر التطبيق وشاشة الدخول والدعاية.</span>
+  <span lang="en">Faint streets on midnight and a lime route from a circle (pickup) to a square (drop-off). Used in app headers, the sign-in screen and ads.</span></p>
+</section>
+
+<section>
+  <h2><span lang="ar">أيقونة التطبيق</span><span lang="en">App icon</span></h2>
+  <div class="icons">
+    <img src="brand/icon-1024.png" width="120" height="120" alt="" style="border-radius:26px">
+    <img src="brand/icon-1024.png" width="72" height="72" alt="" style="border-radius:50%">
+    <img src="brand/icon-1024.png" width="48" height="48" alt="" style="border-radius:12px">
+    <img src="brand/favicon.png" width="32" height="32" alt="">
+  </div>
+</section>
+
+<section>
+  <h2><span lang="ar">قواعد الاستخدام</span><span lang="en">Usage rules</span></h2>
+  <div class="rule">
+    <div><h3><span lang="ar">اعمل</span><span lang="en">Do</span></h3><ul>
+      <li><span lang="ar">سيب مسافة فاضية حوالين اللوجو قد ارتفاع كلمة MAYO على الأقل.</span><span lang="en">Keep clear space around the logo at least the height of the word MAYO.</span></li>
+      <li><span lang="ar">ماتصغّرش اللوجو عن 24 بكسل على الشاشة أو 1.5 سم على الورق.</span><span lang="en">Do not use it smaller than 24 px on screen or 1.5 cm in print.</span></li>
+      <li><span lang="ar">استخدم الأشكال التلاتة اللي فوق بس.</span><span lang="en">Use only the three versions above.</span></li>
+    </ul></div>
+    <div><h3><span lang="ar">ماتعملش</span><span lang="en">Don't</span></h3><ul>
+      <li><span lang="ar">ماتمطّش اللوجو ولا تلفّه ولا تغيّر ألوانه.</span><span lang="en">Do not stretch, rotate or recolour the logo.</span></li>
+      <li><span lang="ar">ماتحطوش على صورة زحمة أو خلفية ملونة غير الكحلي والليموني والأبيض.</span><span lang="en">Do not place it on busy photos or colours other than midnight, lime and white.</span></li>
+      <li><span lang="ar">ماتضيفش ظل أو تأثيرات.</span><span lang="en">Do not add shadows or effects.</span></li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="dl">
+  <h2><span lang="ar">تحميل الملفات</span><span lang="en">Downloads</span></h2>
+  <a href="brand/mark-lime.svg" download><span lang="ar">اللوجو ليموني (SVG)</span><span lang="en">Logo, lime (SVG)</span></a>
+  <a href="brand/mark-midnight.svg" download><span lang="ar">اللوجو كحلي (SVG)</span><span lang="en">Logo, midnight (SVG)</span></a>
+  <a href="brand/mark-white.svg" download><span lang="ar">اللوجو أبيض (SVG)</span><span lang="en">Logo, white (SVG)</span></a>
+  <a href="brand/icon-1024.png" download><span lang="ar">أيقونة التطبيق 1024 (PNG)</span><span lang="en">App icon 1024 (PNG)</span></a>
+</section>
+
+</main>
+<footer><div class="in">
+  <span lang="ar">© مشوار مايو · مدينة 15 مايو</span><span lang="en">© Mishwar Mayo · 15th of May City</span>
+  <a href="privacy.html" data-keep-lang><span lang="ar">سياسة الخصوصية</span><span lang="en">Privacy policy</span></a>
+  <a href="terms.html" data-keep-lang><span lang="ar">شروط الاستخدام</span><span lang="en">Terms of use</span></a>
+  <a href="delete.html" data-keep-lang><span lang="ar">حذف الحساب</span><span lang="en">Delete account</span></a>
+</div></footer>
+</body>
+</html>

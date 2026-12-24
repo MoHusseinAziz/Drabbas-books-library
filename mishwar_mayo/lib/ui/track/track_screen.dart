@@ -33,7 +33,7 @@ class TrackScreen extends StatelessWidget {
         toolbarHeight: 64,
         flexibleSpace: CustomPaint(painter: CityPatternPainter(rtl: !isEnglish)),
         title: Row(mainAxisSize: MainAxisSize.min, children: [
-          const BrandMark(size: 22),
+          const BrandMark(size: 22, showName: false),
           const SizedBox(width: 12),
           Text(t('متابعة رحلة', 'Trip tracking'),
               style: const TextStyle(fontFamily: 'PlexArabic', color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
