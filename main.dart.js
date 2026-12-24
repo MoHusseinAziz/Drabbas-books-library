@@ -41729,7 +41729,7 @@ break
 case 6:if(a.e==null){s=1
 break}l="https://mohusseinaziz.github.io/Drabbas-books-library/?track="+n
 k="\u062a\u0627\u0628\u0639 \u0631\u062d\u0644\u062a\u064a \u0645\u0639 \u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648 \u0644\u062d\u062f \u0645\u0627 \u0623\u0648\u0635\u0644: "+l
-j="Follow my Mishwar Mayo trip until I arrive: "+l
+j="Follow my Mayo Way trip until I arrive: "+l
 s=8
 return A.p(A.ami(null,new A.bd2(i,l,J.a($.N().a,"en")?j:k,a),a,!1,!0,t.H),$async$VZ)
 case 8:case 1:return A.t(q,r)
@@ -137736,7 +137736,7 @@ $S:854}
 A.a2x.prototype={
 E(a){return new A.q8($.N(),new A.aD4(),null,null,t.x_)}}
 A.aD4.prototype={
-$3(a,b,c){var s,r=J.a($.N().a,"en")?"Mishwar Mayo":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648",q=b==="en"?B.Eu:B.Et,p=A.brw(B.am),o=A.brw(B.al)
+$3(a,b,c){var s,r=J.a($.N().a,"en")?"Mayo Way":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648",q=b==="en"?B.Eu:B.Et,p=A.brw(B.am),o=A.brw(B.al)
 if(A.bro()!=null){s=A.bro()
 s.toString
 s=new A.y1(s,!1,null)}else s=B.Up
@@ -137777,7 +137777,7 @@ s=A.tz(o,J.a(m.a,n)?"Prices & settings":"\u0627\u0644\u0623\u0633\u0639\u0627\u0
 B.b.L(h,A.c([new A.a3(l,B.awq),new A.a3(k,B.auR),new A.a3(s,B.aw8),new A.a3(A.tz(o,J.a(m.a,n)?"Audit log":"\u0633\u062c\u0644 \u0627\u0644\u0625\u062c\u0631\u0627\u0621\u0627\u062a"),B.auK)],g))}l=h.length
 if(i)k=J.a(m.a,n)?"Admin panel":"\u0644\u0648\u062d\u0629 \u0627\u0644\u062a\u062d\u0643\u0645"
 else k=J.a(m.a,n)?"Staff panel":"\u0644\u0648\u062d\u0629 \u0627\u0644\u0645\u0648\u0638\u0641\u064a\u0646"
-i=J.a(m.a,n)?"Mishwar Mayo":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
+i=J.a(m.a,n)?"Mayo Way":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
 m=J.a(m.a,n)?"Sign out":"\u062e\u0631\u0648\u062c"
 g=t.p
 m=A.c([B.mF,A.iO(o,o,o,B.a1u,o,o,new A.amV(),o,o,o,m)],g)
@@ -139548,13 +139548,13 @@ if(s==null)s=p.k2}s=A.jd(s,B.w,o?2:1.5)
 r=this.c
 return A.qO(q,A.cs(!1,B.z,!0,q,A.dk(!1,A.bI(16),!0,new A.a8(B.a_c,A.aF(A.c([A.cc(A.nf("assets/vehicles/"+r.b+".png",q,q,B.bS,B.ex,q,q,q,58),32,q),B.du,A.x(A.eQ(r),q,q,q,q,B.aoT,q,q,q)],t.p),B.p,q,B.h,B.k,0,B.r),q),q,!0,q,q,q,q,q,q,q,q,q,q,q,this.e,q,q,q,q,q,q,q),B.q,q,0,q,q,q,q,q,B.dS),q,B.Z,new A.bN(n,q,s,m,q,q,B.a1),B.wA,q,q,q,q,q)}}
 A.GI.prototype={
-E(a){var s=this.c,r=J.a($.N().a,"en")?"Mishwar Mayo":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
+E(a){var s=this.c,r=J.a($.N().a,"en")?"Mayo Way":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
 return A.nf("assets/brand/mark.png",this.d,B.ph,B.bS,null,s,null,r,s*914/792)}}
 A.zu.prototype={
 E(a){var s,r,q=null,p=this.d,o=B.i.uL()>0.5?B.T:B.M,n=t.p
 o=A.c([new A.GI(p*1.35,o,q)],n)
 if(this.e){s=A.cc(q,q,p*0.4)
-r=J.a($.N().a,"en")?"Mishwar Mayo":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
+r=J.a($.N().a,"en")?"Mayo Way":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
 B.b.L(o,A.c([s,A.x(r,q,q,q,q,A.bc(q,q,B.i,q,q,q,q,q,"PlexArabic",q,q,p*0.78,q,q,B.ab,q,1,!0,q,q,q,q,q,q,q,q),q,q,q)],n))}return A.aP(o,B.p,B.h,B.a4,0,q)}}
 A.Xg.prototype={
 E(a){var s=null,r=A.ag(a,s,t.l).w
@@ -141504,10 +141504,10 @@ d.push(new A.jx(A.c([i,A.hd(j.fy,B.xF,new A.aI9(a),r,s,n)],f),n,n))
 d.push(B.hH)
 d.push(B.yt)
 d.push(B.bo)
-i=J.a(g.a,m)?"Mishwar Mayo":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
+i=J.a(g.a,m)?"Mayo Way":"\u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648"
 g=J.a(g.a,m)?"version":"\u0646\u0633\u062e\u0629"
 s=j.rx
-d.push(A.cK(A.x(i+" \xb7 "+g+" 1.3.1",n,n,n,n,A.bc(n,n,s==null?j.k3:s,n,n,n,n,n,n,n,n,12,n,n,n,n,n,!0,n,n,n,n,n,n,n,n),n,n,n),n,n))
+d.push(A.cK(A.x(i+" \xb7 "+g+" 1.3.2",n,n,n,n,A.bc(n,n,s==null?j.k3:s,n,n,n,n,n,n,n,n,12,n,n,n,n,n,!0,n,n,n,n,n,n,n,n),n,n,n),n,n))
 return A.fY(n,n,A.m2(A.c([e,new A.a8(B.ZU,A.aF(d,B.a7,n,B.h,B.k,0,B.r),n)],f),B.R,B.a9),n,n)}}
 A.aI1.prototype={
 $0(){var s=J.a($.N().a,"en")?"The fee is added to your next trip and paid in cash to the driver.":"\u0627\u0644\u0631\u0633\u0648\u0645 \u0628\u062a\u062a\u0636\u0627\u0641 \u0644\u0633\u0639\u0631 \u0645\u0634\u0648\u0627\u0631\u0643 \u0627\u0644\u062c\u0627\u064a \u0648\u062a\u062f\u0641\u0639\u0647\u0627 \u0643\u0627\u0634 \u0644\u0644\u0633\u0648\u0627\u0642."
@@ -142646,7 +142646,7 @@ case 7:m=d
 if(a.e==null){s=1
 break}k=""+b
 j="\u062c\u0631\u0651\u0628 \u0645\u0634\u0648\u0627\u0631 \u0645\u0627\u064a\u0648 \u0644\u0644\u062a\u0648\u0635\u064a\u0644 \u062c\u0648\u0647 15 \u0645\u0627\u064a\u0648. \u0633\u062c\u0651\u0644 \u0628\u0643\u0648\u062f \u0627\u0644\u062f\u0639\u0648\u0629 "+A.m(m)+" \u0648\u062e\u062f \u062e\u0635\u0645 "+k+" \u062c \u0639\u0644\u0649 \u0623\u0648\u0644 \u0645\u0634\u0648\u0627\u0631:\nhttps://mohusseinaziz.github.io/Drabbas-books-library/"
-i="Try Mishwar Mayo for rides in 15th of May City. Sign up with invite code "+A.m(m)+" and get EGP "+k+" off:\nhttps://mohusseinaziz.github.io/Drabbas-books-library/"
+i="Try Mayo Way for rides in 15th of May City. Sign up with invite code "+A.m(m)+" and get EGP "+k+" off:\nhttps://mohusseinaziz.github.io/Drabbas-books-library/"
 l=J.a($.N().a,"en")?i:j
 s=8
 return A.p(A.bMx(a,l),$async$BK)
