@@ -139,7 +139,7 @@ class RiderAccountScreen extends StatelessWidget {
             const LegalLinks(),
             const SizedBox(height: 8),
             Center(
-                child: Text('${t('مشوار مايو', 'Mishwar Mayo')} · ${t('نسخة', 'version')} $kAppVersion',
+                child: Text('${t('مشوار مايو', 'Mayo Way')} · ${t('نسخة', 'version')} $kAppVersion',
                     style: TextStyle(color: s.onSurfaceVariant, fontSize: 12))),
           ]),
         ),

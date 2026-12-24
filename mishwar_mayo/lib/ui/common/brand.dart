@@ -26,7 +26,7 @@ class BrandLogo extends StatelessWidget {
         color: color,
         colorBlendMode: BlendMode.srcIn,
         filterQuality: FilterQuality.medium,
-        semanticLabel: t('مشوار مايو', 'Mishwar Mayo'),
+        semanticLabel: t('مشوار مايو', 'Mayo Way'),
       );
 }
 
@@ -44,7 +44,7 @@ class BrandMark extends StatelessWidget {
       BrandLogo(height: size * 1.35, color: onDark ? qafLime : qafMidnight),
       if (showName) ...[
         SizedBox(width: size * .4),
-        Text(t('مشوار مايو', 'Mishwar Mayo'),
+        Text(t('مشوار مايو', 'Mayo Way'),
             style: TextStyle(
                 fontFamily: 'PlexArabic', color: color, fontSize: size * .78, fontWeight: FontWeight.w700, height: 1)),
       ],

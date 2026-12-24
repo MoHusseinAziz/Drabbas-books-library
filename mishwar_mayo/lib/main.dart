@@ -43,7 +43,7 @@ class MishwarApp extends StatelessWidget {
       valueListenable: appLang,
       builder: (context, lang, _) => MaterialApp(
         key: ValueKey(lang),
-        title: t('مشوار مايو', 'Mishwar Mayo'),
+        title: t('مشوار مايو', 'Mayo Way'),
         debugShowCheckedModeBanner: false,
         locale: lang == 'en' ? const Locale('en') : const Locale('ar', 'EG'),
         supportedLocales: const [Locale('ar', 'EG'), Locale('en')],

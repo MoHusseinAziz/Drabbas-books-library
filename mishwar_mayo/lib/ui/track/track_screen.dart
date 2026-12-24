@@ -125,7 +125,7 @@ Future<void> shareTrip(BuildContext context, Ride ride) async {
   }
   if (!context.mounted) return;
   final link = trackLink(token);
-  final message = t('تابع رحلتي مع مشوار مايو لحد ما أوصل: $link', 'Follow my Mishwar Mayo trip until I arrive: $link');
+  final message = t('تابع رحلتي مع مشوار مايو لحد ما أوصل: $link', 'Follow my Mayo Way trip until I arrive: $link');
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,

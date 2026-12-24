@@ -1286,7 +1286,7 @@ class _InviteCard extends StatelessWidget {
       if (!context.mounted) return;
       final text = t(
           'جرّب مشوار مايو للتوصيل جوه 15 مايو. سجّل بكود الدعوة $code وخد خصم $discount ج على أول مشوار:\n$kWebAppUrl',
-          'Try Mishwar Mayo for rides in 15th of May City. Sign up with invite code $code and get EGP $discount off:\n$kWebAppUrl');
+          'Try Mayo Way for rides in 15th of May City. Sign up with invite code $code and get EGP $discount off:\n$kWebAppUrl');
       await shareText(context, text);
     } catch (_) {
       if (context.mounted) showMsg(context, t('حصلت مشكلة، جرّب تاني', 'Something went wrong, try again'));

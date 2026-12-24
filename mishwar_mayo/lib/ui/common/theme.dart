@@ -321,7 +321,7 @@ class ScoreChip extends StatelessWidget {
 }
 
 /// نسخة التطبيق المعروضة.
-const kAppVersion = '1.3.1';
+const kAppVersion = '1.3.2';
 
 /// موقع التطبيق: الصفحة التعريفية وسياسة الخصوصية والشروط وحذف الحساب.
 const kSiteUrl = 'https://mohusseinaziz.github.io/Drabbas-books-library/site/';

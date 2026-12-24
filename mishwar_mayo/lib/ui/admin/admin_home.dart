@@ -51,7 +51,7 @@ class AdminHome extends StatelessWidget {
       child: Scaffold(
         appBar: BrandAppBar(
           title: _admin ? t('لوحة التحكم', 'Admin panel') : t('لوحة الموظفين', 'Staff panel'),
-          subtitle: '${t('مشوار مايو', 'Mishwar Mayo')} · ${me.name}',
+          subtitle: '${t('مشوار مايو', 'Mayo Way')} · ${me.name}',
           actions: [
             const LangButton(color: Colors.white),
             IconButton(
